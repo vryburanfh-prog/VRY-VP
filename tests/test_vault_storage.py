@@ -175,6 +175,33 @@ def test_startup_rolls_back_interrupted_recovery_transaction(tmp_path):
     assert not journal.exists()
 
 
+@pytest.mark.parametrize(
+    "vault_size,recovery_size",
+    [(0, 1), (1, 0), (0, 0)],
+)
+def test_recovery_journal_rejects_empty_before_images(tmp_path, vault_size, recovery_size):
+    vault = tmp_path / "vault.pvlt"
+    recovery = tmp_path / "vault.recovery"
+    journal = tmp_path / "vault.recovery.transaction"
+    vault.write_bytes(b"valid current vault")
+    recovery.write_bytes(b"valid current envelope")
+    malformed = (
+        vault_storage.RECOVERY_TRANSACTION_MAGIC
+        + vault_size.to_bytes(8, "big")
+        + recovery_size.to_bytes(8, "big")
+        + (b"x" * vault_size)
+        + (b"y" * recovery_size)
+    )
+    journal.write_bytes(malformed)
+
+    with pytest.raises(ValueError, match="empty before-image"):
+        vault_storage.recover_pending_recovery_transaction(vault, recovery, journal)
+
+    assert journal.exists()
+    assert vault.read_bytes() == b"valid current vault"
+    assert recovery.read_bytes() == b"valid current envelope"
+
+
 def test_damaged_recovery_journal_fails_closed_and_is_preserved(tmp_path):
     vault = tmp_path / "vault.pvlt"
     recovery = tmp_path / "vault.recovery"
