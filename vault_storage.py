@@ -39,6 +39,89 @@ def read_bounded_file(path: Path, max_bytes: int) -> bytes:
     return data
 
 
+
+RECOVERY_TRANSACTION_MAGIC = b"PVTX1"
+MAX_RECOVERY_TRANSACTION_BYTES = 51 *  1024 * 1024
+
+
+def _encode_recovery_transaction(old_vault: bytes, old_recovery: bytes) -> bytes:
+    if not isinstance(old_vault, bytes) or not isinstance(old_recovery, bytes):
+        raise ValueError("Recovery transaction before-images must be bytes.")
+    if len(old_vault) > 50 * 1024 * 1024 + 49 or len(old_recovery) > 2048:
+        raise ValueError("Recovery transaction before-image exceeds the supported size.")
+    return (
+        RECOVERY_TRANSACTION_MAGIC
+        + len(old_vault).to_bytes(8, "big")
+        + len(old_recovery).to_bytes(8, "big")
+        + old_vault
+        + old_recovery
+    )
+
+
+def _decode_recovery_transaction(blob: bytes) -> tuple[bytes, bytes]:
+    if not isinstance(blob, bytes) or len(blob) < 21 or not blob.startswith(RECOVERY_TRANSACTION_MAGIC):
+        raise ValueError("Recovery transaction journal is damaged.")
+    vault_size = int.from_bytes(blob[5:13], "big")
+    recovery_size = int.from_bytes(blob[13:21], "big")
+    if vault_size > 50 * 1024 * 1024 + 49 or recovery_size > 2048:
+        raise ValueError("Recovery transaction journal exceeds the supported size.")
+    if len(blob) != 21 + vault_size + recovery_size:
+        raise ValueError("Recovery transaction journal is incomplete.")
+    return blob[21:21 + vault_size], blob[21 + vault_size:]
+
+
+def recover_pending_recovery_transaction(
+    vault_path: Path, recovery_path: Path, journal_path: Path
+) -> bool:
+    """Restore the previous matching vault/recovery pair after an interrupted reset."""
+    journal_path = Path(journal_path)
+    if not journal_path.exists():
+        return False
+    journal = read_bounded_file(journal_path, MAX_RECOVERY_TRANSACTION_BYTES)
+    old_vault, old_recovery = _decode_recovery_transaction(journal)
+    atomic_write(vault_path, old_vault)
+    atomic_write(recovery_path, old_recovery)
+    if Path(vault_path).read_bytes() != old_vault or Path(recovery_path).read_bytes() != old_recovery:
+        raise OSError("Recovery transaction rollback verification failed.")
+    journal_path.unlink()
+    return True
+
+
+def replace_recovery_pair(
+    vault_path: Path,
+    recovery_path: Path,
+    journal_path: Path,
+    new_vault: bytes,
+    new_recovery: bytes,
+) -> None:
+    """Replace both recovery-related files with a crash-recoverable before-image journal."""
+    vault_path, recovery_path, journal_path = map(Path, (vault_path, recovery_path, journal_path))
+    old_vault = read_bounded_file(vault_path, 50 * 1024 * 1024 + 49)
+    old_recovery = read_bounded_file(recovery_path, 2048)
+    journal = _encode_recovery_transaction(old_vault, old_recovery)
+    atomic_write(journal_path, journal)
+    try:
+        atomic_write(vault_path, new_vault)
+        atomic_write(recovery_path, new_recovery)
+        if vault_path.read_bytes() != new_vault or recovery_path.read_bytes() != new_recovery:
+            raise OSError("Recovery transaction write verification failed.")
+        journal_path.unlink()
+    except Exception:
+        # Keep the journal if rollback itself fails; startup will retry before login.
+        try:
+            atomic_write(vault_path, old_vault)
+            atomic_write(recovery_path, old_recovery)
+            if vault_path.read_bytes() != old_vault or recovery_path.read_bytes() != old_recovery:
+                raise OSError("Recovery transaction rollback verification failed.")
+            journal_path.unlink()
+        except Exception:
+            raise OSError(
+                "Password reset was interrupted and automatic rollback could not be verified. "
+                "Do not modify the vault files; restart Personal Vault to retry recovery."
+            )
+        raise
+
+
 def create_encrypted_backup(
     source: Path, backup_dir: Path, max_backups: int = 30, max_source_bytes: int | None = None
 ):
