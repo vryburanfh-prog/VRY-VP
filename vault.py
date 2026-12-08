@@ -701,10 +701,31 @@ class VaultWindow(QMainWindow):
             )
             if answer != QMessageBox.Yes:
                 return
+            current_before_image = read_bounded_file(
+                VAULT_FILE, MAX_VAULT_FILE_BYTES
+            )
             pre_restore_backup = create_encrypted_backup()
             if pre_restore_backup is None:
                 raise OSError(
                     "A safety backup could not be created. The current vault was not changed."
+                )
+            pre_restore_backup = Path(pre_restore_backup)
+            if (
+                not pre_restore_backup.is_file()
+                or read_bounded_file(
+                    pre_restore_backup, MAX_VAULT_FILE_BYTES
+                ) != current_before_image
+            ):
+                raise OSError(
+                    "The pre-restore safety backup could not be verified against "
+                    "the current vault. The current vault was not changed."
+                )
+            if read_bounded_file(
+                VAULT_FILE, MAX_VAULT_FILE_BYTES
+            ) != current_before_image:
+                raise OSError(
+                    "The active vault changed while preparing the restore. "
+                    "The newer file was not overwritten."
                 )
             atomic_write(VAULT_FILE, backup_blob)
             self.payload, self.salt = restored_payload, restored_salt
