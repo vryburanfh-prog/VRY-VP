@@ -82,3 +82,32 @@ def test_encrypted_backup_rejects_invalid_retention_limit(tmp_path, limit):
 
     with pytest.raises(ValueError, match="positive integer"):
         vault_storage.create_encrypted_backup(source, tmp_path / "Backups", limit)
+
+
+def test_bounded_read_rejects_oversized_file_before_reading(tmp_path, monkeypatch):
+    target = tmp_path / "oversized.pvlt"
+    target.write_bytes(b"x" * 11)
+
+    def unexpected_read(_path):
+        raise AssertionError("oversized file should be rejected before read_bytes")
+
+    monkeypatch.setattr(type(target), "read_bytes", unexpected_read)
+
+    with pytest.raises(ValueError, match="supported size limit"):
+        vault_storage.read_bounded_file(target, 10)
+
+
+def test_bounded_read_accepts_file_at_limit(tmp_path):
+    target = tmp_path / "vault.pvlt"
+    target.write_bytes(b"12345")
+
+    assert vault_storage.read_bounded_file(target, 5) == b"12345"
+
+
+@pytest.mark.parametrize("limit", [-1, True, 1.5])
+def test_bounded_read_rejects_invalid_limit(tmp_path, limit):
+    target = tmp_path / "vault.pvlt"
+    target.write_bytes(b"data")
+
+    with pytest.raises(ValueError, match="non-negative integer"):
+        vault_storage.read_bounded_file(target, limit)
