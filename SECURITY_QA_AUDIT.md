@@ -229,3 +229,11 @@ At commit `358084457761bff5d28e9a8ae656f0ec8d6f4b8d`, workflow run `47962244740`
 - pip-audit: passed.
 
 This run includes the extracted cryptographic module and the atomic-storage module/tests. It predates only the documentation update in this section; the subsequent clipboard changes have their own workflow runs and must be checked separately before calling them verified.
+
+
+## 9. Login-throttle and clipboard remediation
+
+- PV-SEC-004: persisted login-attempt state now has strict type/range/finite-number validation. A malformed existing state no longer silently resets to zero failures; it triggers a bounded 15-minute delay and attempts to persist a normalized lockout record. A genuinely absent file still represents first use, so this remains a local deterrent and can still be bypassed by deleting the file. It does not protect against offline password guessing.
+- Added tests for non-object state, booleans, negative/float failure counts, NaN/infinite/negative timestamps, excessive future timestamps, and valid state.
+- PV-SEC-008: the clipboard timeout now clears content only if it still matches the exact value copied by the vault. The helper tests cover matching and changed clipboard content. This is a best-effort text comparison; clipboard ownership semantics differ by platform.
+- The clipboard change and audit update passed CI at commit `1b6409e552af0c2769028ee2ded97f3192af21e1`. The login-throttle validation and tests are newer and their own CI result is pending.
