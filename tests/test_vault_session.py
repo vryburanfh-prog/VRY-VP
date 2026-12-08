@@ -15,9 +15,19 @@ def qt_app():
 
 @pytest.fixture
 def window_with_test_storage(tmp_path, monkeypatch, qt_app):
-    monkeypatch.setattr(vault, "VAULT_FILE", tmp_path / "vault.pvlt")
-    monkeypatch.setattr(vault, "BACKUP_DIR", tmp_path / "Backups")
-    monkeypatch.setattr(vault, "create_encrypted_backup", lambda: None)
+    active_file = tmp_path / "vault.pvlt"
+    backup_dir = tmp_path / "Backups"
+    active_file.write_bytes(b"initial encrypted vault")
+    monkeypatch.setattr(vault, "VAULT_FILE", active_file)
+    monkeypatch.setattr(vault, "BACKUP_DIR", backup_dir)
+
+    def create_test_backup():
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        target = backup_dir / "fixture-before-image.pvlt"
+        target.write_bytes(active_file.read_bytes())
+        return target
+
+    monkeypatch.setattr(vault, "create_encrypted_backup", create_test_backup)
     monkeypatch.setattr(vault, "encrypt_payload", lambda *_args: b"test encrypted vault")
     window = VaultWindow(
         "test-user",
@@ -28,6 +38,80 @@ def window_with_test_storage(tmp_path, monkeypatch, qt_app):
     yield window
     if window.isVisible():
         window.close()
+
+
+def test_save_fails_closed_when_safety_backup_is_unavailable(
+    window_with_test_storage, monkeypatch
+):
+    window = window_with_test_storage
+    active_file = vault.VAULT_FILE
+    before = active_file.read_bytes()
+    encrypted_calls = []
+    monkeypatch.setattr(vault, "create_encrypted_backup", lambda: None)
+    monkeypatch.setattr(
+        vault,
+        "encrypt_payload",
+        lambda *_args: encrypted_calls.append(True) or b"replacement vault",
+    )
+
+    with pytest.raises(OSError, match="safety backup could not be created"):
+        window.save()
+
+    assert active_file.read_bytes() == before
+    assert encrypted_calls == []
+
+
+def test_save_refuses_to_recreate_a_missing_active_vault(
+    window_with_test_storage, monkeypatch
+):
+    window = window_with_test_storage
+    active_file = vault.VAULT_FILE
+    active_file.unlink()
+    monkeypatch.setattr(
+        vault,
+        "encrypt_payload",
+        lambda *_args: pytest.fail("must not encrypt or recreate a missing vault"),
+    )
+
+    with pytest.raises(OSError, match="active vault file is missing"):
+        window.save()
+
+    assert not active_file.exists()
+
+
+def test_save_rejects_a_backup_that_does_not_match_the_active_vault(
+    window_with_test_storage, tmp_path, monkeypatch
+):
+    window = window_with_test_storage
+    active_file = vault.VAULT_FILE
+    before = active_file.read_bytes()
+    wrong_backup = tmp_path / "wrong-backup.pvlt"
+    wrong_backup.write_bytes(b"different encrypted bytes")
+    monkeypatch.setattr(vault, "create_encrypted_backup", lambda: wrong_backup)
+    monkeypatch.setattr(
+        vault,
+        "encrypt_payload",
+        lambda *_args: pytest.fail("must not encrypt when backup verification fails"),
+    )
+
+    with pytest.raises(OSError, match="could not be verified"):
+        window.save()
+
+    assert active_file.read_bytes() == before
+
+
+def test_save_replaces_vault_only_after_verified_before_image(
+    window_with_test_storage
+):
+    window = window_with_test_storage
+    active_file = vault.VAULT_FILE
+    backup_file = vault.BACKUP_DIR / "fixture-before-image.pvlt"
+    before = active_file.read_bytes()
+
+    window.save()
+
+    assert backup_file.read_bytes() == before
+    assert active_file.read_bytes() == b"test encrypted vault"
 
 
 def test_session_close_clears_vault_secret_from_clipboard(window_with_test_storage, qt_app):
