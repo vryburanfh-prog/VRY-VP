@@ -16,12 +16,10 @@ from PySide6.QtWidgets import (
     QFileDialog
 )
 from PySide6.QtCore import Qt, QTimer, QEvent
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from argon2.low_level import hash_secret_raw, Type
 import pyotp
 from filelock import FileLock, Timeout
 from vault_state import vault_setup_state
-from vault_crypto import MAGIC_V2, MAGIC_V3, decrypt_payload, encrypt_payload
+from vault_crypto import decrypt_payload, encrypt_payload
 
 # Portable paths: data lives beside the EXE or source script.
 if getattr(sys, "frozen", False):
