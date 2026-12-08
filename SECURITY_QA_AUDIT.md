@@ -288,3 +288,27 @@ This checkpoint includes the backup-retention helper/tests, Argon2id parameter t
 5. Full Qt restore workflow fault-injection, real anonymized legacy-v0.4 fixture verification, KDF performance testing, Windows 10/11 clean-machine testing, and PyInstaller artifact smoke tests remain outstanding.
 
 **Release status:** not ready for production distribution. The passing Linux CI suite is a meaningful automated baseline, not a substitute for Windows platform QA, independent cryptographic review, or testing with a real legacy fixture.
+
+
+## 12. Save-failure and process-exit fault tests — 2026-12-08
+
+At commit `4ce22eaaf068d4fd4f6b6c3ea3e9a27e1471f0e0`, GitHub Actions run `47964103461` completed successfully:
+
+- pytest: **64 passed**.
+- Python compilation, Ruff, Bandit, and pip-audit: passed.
+- pip-audit reported no known dependency vulnerabilities.
+
+The three additional fault tests verify:
+- Canceling after a simulated save failure keeps the vault window open and retains the session master-password reference.
+- Retrying after a transient save failure attempts the save again and closes only after success.
+- A process that exits without explicitly releasing its file lock does not leave the OS-level lock permanently held.
+
+### CI supply-chain hygiene
+
+The QA workflow now pins its GitHub-maintained checkout and Python setup actions to verified immutable commit SHAs rather than mutable version tags. The selected releases use the Node 24 runtime, removing the previous Node 20 deprecation warning from the workflow.
+
+### Desktop delivery planning
+
+Added `DESKTOP_RELEASE_ROADMAP.md`, defining the staged path to a standalone Windows portable ZIP: security gates, portable/per-user data separation, Windows onedir packaging, clean-machine and relocation QA, checksums, documentation, and maintenance. It explicitly keeps release distribution blocked until the required security and Windows QA gates pass.
+
+The latest documentation-only update is subject to its own CI run. The 64-test checkpoint above is the last completed code-and-workflow verification at the time this section was written.
