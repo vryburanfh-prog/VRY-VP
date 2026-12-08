@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QTimer, QEvent
 import pyotp
 from filelock import FileLock, Timeout
-from vault_state import clipboard_matches_expected, vault_setup_state
+from vault_state import clipboard_matches_expected, validate_attempt_state, vault_setup_state
 from vault_crypto import decrypt_payload, encrypt_payload
 from vault_storage import atomic_write
 
@@ -35,12 +35,14 @@ BACKUP_DIR = DATA_DIR / "Backups"
 MAX_BACKUPS = 30
 
 def read_attempt_state():
+    if not ATTEMPT_FILE.exists():
+        return {"failures": 0, "locked_until": 0}
     try:
         state = json.loads(ATTEMPT_FILE.read_text("utf-8"))
-        return {"failures": max(0, int(state.get("failures", 0))),
-                "locked_until": max(0, float(state.get("locked_until", 0)))}
+        return validate_attempt_state(state, time.time())
     except Exception:
-        return {"failures": 0, "locked_until": 0}
+        # Corrupt persisted state must not silently reset the local delay.
+        return {"failures": 9, "locked_until": time.time() + 900}
 
 
 def write_attempt_state(failures: int, locked_until: float = 0):
