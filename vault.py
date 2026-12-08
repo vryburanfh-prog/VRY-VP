@@ -346,7 +346,7 @@ class RecoveryKeyDialog(QDialog):
         self.key_text.setMaximumHeight(75)
         layout.addWidget(self.key_text)
         copy = QPushButton("Copy recovery key")
-        copy.clicked.connect(lambda: QApplication.clipboard().setText(recovery_key))
+        copy.clicked.connect(lambda: self.copy_recovery_key(recovery_key))
         layout.addWidget(copy)
         self.confirm = QCheckBox("I have stored this recovery key somewhere safe and separate.")
         layout.addWidget(self.confirm)
@@ -355,6 +355,20 @@ class RecoveryKeyDialog(QDialog):
         self.confirm.toggled.connect(finish.setEnabled)
         finish.clicked.connect(self.accept)
         layout.addWidget(finish)
+
+    def copy_recovery_key(self, recovery_key):
+        clipboard = QApplication.clipboard()
+        clipboard.setText(recovery_key)
+        # Do not leave this account-recovery credential in the clipboard indefinitely.
+        QTimer.singleShot(
+            30_000,
+            lambda expected=recovery_key: self.clear_recovery_clipboard_if_unchanged(expected)
+        )
+
+    def clear_recovery_clipboard_if_unchanged(self, expected):
+        clipboard = QApplication.clipboard()
+        if clipboard_matches_expected(clipboard.text(), expected):
+            clipboard.clear()
 
     def reject(self):
         if not self.confirm.isChecked():
