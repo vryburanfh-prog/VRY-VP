@@ -25,6 +25,11 @@ from vault_storage import (
     create_encrypted_backup as create_backup_file,
     read_bounded_file,
 )
+from vault_recovery import (
+    MAX_RECOVERY_BLOB_BYTES,
+    create_recovery_envelope,
+    recover_master_password,
+)
 
 # Preserve existing v0.4 data, allow explicit portable mode, and keep new
 # frozen installations out of protected application-install directories.
@@ -48,6 +53,7 @@ CONFIG_FILE = DATA_DIR / "vault_config.json"
 ATTEMPT_FILE = DATA_DIR / "login_attempts.json"
 BACKUP_FILE = DATA_DIR / "vault.pvlt.pre_v3_backup"
 BACKUP_DIR = DATA_DIR / "Backups"
+RECOVERY_FILE = DATA_DIR / "vault.recovery"
 MAX_BACKUPS = 30
 
 def read_attempt_state():
@@ -180,10 +186,18 @@ class LoginDialog(QDialog):
         btn = QPushButton("Unlock")
         btn.clicked.connect(self.try_login)
         layout.addWidget(btn)
+        recover = QPushButton("Forgot master password? Recover with key")
+        recover.clicked.connect(self.request_recovery)
+        layout.addWidget(recover)
+        self.recovery_requested = False
         self.payload = None
         self.salt = None
         self.master_password = None
         self.vault_version = None
+
+    def request_recovery(self):
+        self.recovery_requested = True
+        self.accept()
 
     def try_login(self):
         state = read_attempt_state()
@@ -210,6 +224,110 @@ class LoginDialog(QDialog):
         self.payload, self.salt, self.vault_version = payload, salt, version
         self.master_password = self.password.text()
         self.accept()
+
+class RecoveryDialog(QDialog):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Recover Personal Vault")
+        self.setMinimumWidth(480)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(
+            "Enter the offline recovery key and choose a new master password. "
+            "Your authenticator app is still required for normal sign-in."
+        ))
+        form = QFormLayout()
+        self.recovery_key = QLineEdit()
+        self.recovery_key.setPlaceholderText("Paste your offline recovery key")
+        self.new_password = QLineEdit()
+        self.new_password.setEchoMode(QLineEdit.Password)
+        self.confirm_password = QLineEdit()
+        self.confirm_password.setEchoMode(QLineEdit.Password)
+        form.addRow("Recovery key:", self.recovery_key)
+        form.addRow("New master password:", self.new_password)
+        form.addRow("Confirm new password:", self.confirm_password)
+        layout.addLayout(form)
+        row = QHBoxLayout()
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        recover = QPushButton("Recover and reset password")
+        recover.clicked.connect(self.recover)
+        row.addWidget(cancel)
+        row.addWidget(recover)
+        layout.addLayout(row)
+        self.new_recovery_key = None
+
+    def recover(self):
+        new_password = self.new_password.text()
+        if len(new_password) < 14:
+            error(self, "Weak password", "Use at least 14 characters. A unique passphrase is recommended.")
+            return
+        if new_password != self.confirm_password.text():
+            error(self, "Mismatch", "The new master passwords do not match.")
+            return
+        try:
+            envelope = read_bounded_file(RECOVERY_FILE, MAX_RECOVERY_BLOB_BYTES)
+            old_password = recover_master_password(envelope, self.recovery_key.text().strip())
+            old_blob = read_bounded_file(VAULT_FILE, MAX_VAULT_FILE_BYTES)
+            payload, _old_salt, _version = decrypt_payload(old_blob, old_password)
+            new_salt = secrets.token_bytes(16)
+            new_blob = encrypt_payload(payload, new_password, new_salt)
+            new_envelope, new_recovery_key = create_recovery_envelope(new_password)
+
+            # Preserve a known-good encrypted backup before changing either file.
+            create_encrypted_backup()
+            atomic_write(VAULT_FILE, new_blob)
+            try:
+                atomic_write(RECOVERY_FILE, new_envelope)
+            except Exception:
+                # Best-effort rollback keeps the original password/envelope pair valid.
+                atomic_write(VAULT_FILE, old_blob)
+                raise
+
+            self.new_recovery_key = new_recovery_key
+            QMessageBox.information(
+                self, "Password reset",
+                "Your vault has been re-encrypted with the new master password. "
+                "Your authenticator app remains required for sign-in. "
+                "A new recovery key will be displayed next."
+            )
+            self.accept()
+        except Exception as exc:
+            error(
+                self, "Recovery failed",
+                "The recovery key was rejected or the vault could not be safely recovered. "
+                "No successful reset was confirmed. Check the key and try again.\n\n" + str(exc)
+            )
+
+
+class RecoveryKeyDialog(QDialog):
+    def __init__(self, recovery_key):
+        super().__init__()
+        self.setWindowTitle("Save your Personal Vault recovery key")
+        self.setMinimumWidth(520)
+        layout = QVBoxLayout(self)
+        warning = QLabel(
+            "This key is shown only now. Store it offline, separately from this computer "
+            "and the Vault Data folder. Anyone with this key can recover your master password. "
+            "Do not email it or save it beside the vault."
+        )
+        warning.setWordWrap(True)
+        layout.addWidget(warning)
+        self.key_text = QTextEdit()
+        self.key_text.setReadOnly(True)
+        self.key_text.setPlainText(recovery_key)
+        self.key_text.setMaximumHeight(75)
+        layout.addWidget(self.key_text)
+        copy = QPushButton("Copy recovery key")
+        copy.clicked.connect(lambda: QApplication.clipboard().setText(recovery_key))
+        layout.addWidget(copy)
+        self.confirm = QCheckBox("I have stored this recovery key somewhere safe and separate.")
+        layout.addWidget(self.confirm)
+        finish = QPushButton("Finish")
+        finish.setEnabled(False)
+        self.confirm.toggled.connect(finish.setEnabled)
+        finish.clicked.connect(self.accept)
+        layout.addWidget(finish)
+
 
 class EntryDialog(QDialog):
     def __init__(self, entry=None, parent=None):
@@ -575,8 +693,11 @@ def main():
         username, password, totp_secret = setup.result_data
         salt = secrets.token_bytes(16)
         payload = {"entries": [], "totp_secret": totp_secret}
+        recovery_blob, recovery_key = create_recovery_envelope(password)
         atomic_write(VAULT_FILE, encrypt_payload(payload, password, salt))
         atomic_write(CONFIG_FILE, json.dumps({"username": username}, indent=2).encode())
+        atomic_write(RECOVERY_FILE, recovery_blob)
+        RecoveryKeyDialog(recovery_key).exec()
         QMessageBox.information(
             None, "Set up authenticator",
             "Add this secret to Google Authenticator, Microsoft Authenticator, or another TOTP app:\n\n"
@@ -595,9 +716,29 @@ def main():
         error(None, "Configuration error", "Cannot read the portable vault configuration.")
         return
 
-    login = LoginDialog(username)
-    if not login.exec():
-        return
+    while True:
+        login = LoginDialog(username)
+        if not login.exec():
+            return
+        if not login.recovery_requested:
+            break
+        recovery = RecoveryDialog()
+        if recovery.exec() and recovery.new_recovery_key:
+            RecoveryKeyDialog(recovery.new_recovery_key).exec()
+
+    if not RECOVERY_FILE.exists():
+        try:
+            recovery_blob, recovery_key = create_recovery_envelope(login.master_password)
+            atomic_write(RECOVERY_FILE, recovery_blob)
+            RecoveryKeyDialog(recovery_key).exec()
+        except Exception as exc:
+            error(
+                None, "Recovery setup unavailable",
+                "The vault opened successfully, but a recovery key could not be created. "
+                "Keep your master password safe and create a recovery key before relying on this vault.\n\n"
+                + str(exc)
+            )
+
     if login.vault_version == 2:
         try:
             if not BACKUP_FILE.exists():
