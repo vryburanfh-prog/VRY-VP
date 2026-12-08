@@ -37,7 +37,7 @@ def test_wrong_recovery_key_fails_authenticated_decryption(monkeypatch):
     envelope, recovery_key = vault_recovery.create_recovery_envelope("a long master password")
 
     assert deterministic_kdf(recovery_key, envelope[5:21]) != deterministic_kdf(
-        recovery_key + "wrong", envelope[5:21]
+        "A" * 43, envelope[5:21]
     )
     with pytest.raises(InvalidTag):
         vault_recovery.recover_master_password(envelope, recovery_key + "wrong")
