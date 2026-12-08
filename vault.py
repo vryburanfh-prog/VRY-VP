@@ -1,3 +1,4 @@
+import copy
 import json
 import logging
 import os
@@ -557,6 +558,23 @@ class VaultWindow(QMainWindow):
             encrypt_payload(self.payload, self.master_password, self.salt)
         )
 
+    def save_payload_change(self, previous_payload):
+        """Persist a UI edit or restore the in-memory before-image on failure."""
+        try:
+            self.save()
+        except Exception as exc:
+            self.payload = previous_payload
+            self.refresh()
+            error(
+                self,
+                "Save failed",
+                "The change was not saved. Your previous in-memory vault data has been restored. "
+                "Resolve the storage or backup problem and try again.\n\n" + str(exc),
+            )
+            return False
+        self.refresh()
+        return True
+
     def refresh(self):
         q = self.search.text().lower()
         entries = self.payload.get("entries", [])
@@ -592,9 +610,9 @@ class VaultWindow(QMainWindow):
                 if QMessageBox.question(self, "Duplicate password",
                     "This password is already used by another account. Save it anyway?") != QMessageBox.Yes:
                     return
+            previous_payload = copy.deepcopy(self.payload)
             self.payload.setdefault("entries", []).append(v)
-            self.save()
-            self.refresh()
+            self.save_payload_change(previous_payload)
 
     def edit_selected(self):
         i = self.selected_index()
@@ -613,16 +631,16 @@ class VaultWindow(QMainWindow):
                 if QMessageBox.question(self, "Duplicate password",
                     "This password is already used by another account. Save it anyway?") != QMessageBox.Yes:
                     return
+            previous_payload = copy.deepcopy(self.payload)
             self.payload["entries"][i] = v
-            self.save()
-            self.refresh()
+            self.save_payload_change(previous_payload)
 
     def delete_selected(self):
         i = self.selected_index()
         if i is not None and QMessageBox.question(self, "Delete", "Permanently delete this account?") == QMessageBox.Yes:
+            previous_payload = copy.deepcopy(self.payload)
             del self.payload["entries"][i]
-            self.save()
-            self.refresh()
+            self.save_payload_change(previous_payload)
 
     def clear_clipboard_if_unchanged(self):
         clipboard = QApplication.clipboard()
