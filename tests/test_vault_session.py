@@ -258,3 +258,49 @@ def test_restore_backup_success_updates_file_and_unlocked_session(
     assert window.payload is restored_payload
     assert window.salt == b"fedcba9876543210"
     assert errors == []
+
+
+
+def test_restore_backup_does_not_replace_vault_when_pre_restore_backup_is_missing(
+    window_with_test_storage, tmp_path, monkeypatch
+):
+    window = window_with_test_storage
+    active_file = vault.VAULT_FILE
+    current_blob = b"current encrypted vault"
+    backup_blob = b"selected encrypted backup"
+    active_file.write_bytes(current_blob)
+    backup_file = tmp_path / "selected-backup.pvlt"
+    backup_file.write_bytes(backup_blob)
+    original_payload = window.payload
+    original_salt = window.salt
+    restored_payload = {"totp_secret": "B" * 32, "entries": []}
+    _prepare_restore_dialog(monkeypatch, backup_file)
+    monkeypatch.setattr(
+        vault,
+        "decrypt_payload",
+        lambda *_args: (restored_payload, b"fedcba9876543210", 3),
+    )
+    monkeypatch.setattr(vault, "create_encrypted_backup", lambda: None)
+    errors = []
+    monkeypatch.setattr(
+        vault,
+        "error",
+        lambda _parent, title, message: errors.append((title, message)),
+    )
+    writes = []
+    original_atomic_write = vault.atomic_write
+
+    def track_write(path, data):
+        writes.append((path, data))
+        return original_atomic_write(path, data)
+
+    monkeypatch.setattr(vault, "atomic_write", track_write)
+
+    window.restore_backup()
+
+    assert active_file.read_bytes() == current_blob
+    assert window.payload is original_payload
+    assert window.salt is original_salt
+    assert writes == []
+    assert errors and errors[0][0] == "Restore failed"
+    assert "safety backup could not be created" in errors[0][1]
