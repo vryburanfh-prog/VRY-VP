@@ -264,6 +264,14 @@ class RecoveryDialog(QDialog):
         if new_password != self.confirm_password.text():
             error(self, "Mismatch", "The new master passwords do not match.")
             return
+
+        attempt_state = read_attempt_state()
+        now = time.time()
+        if attempt_state["locked_until"] > now:
+            remaining = int(attempt_state["locked_until"] - now)
+            error(self, "Recovery temporarily delayed", f"Try again in {remaining} seconds.")
+            return
+
         try:
             envelope = read_bounded_file(RECOVERY_FILE, MAX_RECOVERY_BLOB_BYTES)
             old_password = recover_master_password(envelope, self.recovery_key.text().strip())
@@ -273,8 +281,9 @@ class RecoveryDialog(QDialog):
             new_blob = encrypt_payload(payload, new_password, new_salt)
             new_envelope, new_recovery_key = create_recovery_envelope(new_password)
 
-            # Preserve a known-good encrypted backup before changing either file.
-            create_encrypted_backup()
+            # Require a verified encrypted backup before changing either live file.
+            if create_encrypted_backup() is None:
+                raise OSError("A safety backup could not be created.")
             atomic_write(VAULT_FILE, new_blob)
             try:
                 atomic_write(RECOVERY_FILE, new_envelope)
@@ -283,19 +292,30 @@ class RecoveryDialog(QDialog):
                 atomic_write(VAULT_FILE, old_blob)
                 raise
 
+            try:
+                write_attempt_state(0, 0)
+            except OSError as exc:
+                logging.warning("Could not clear authentication delay after recovery: %s", exc)
             self.new_recovery_key = new_recovery_key
             QMessageBox.information(
                 self, "Password reset",
                 "Your vault has been re-encrypted with the new master password. "
-                "Your authenticator app remains required for sign-in. "
+                "Your authenticator app remains required for normal sign-in. "
                 "A new recovery key will be displayed next."
             )
             self.accept()
         except Exception as exc:
+            failures = attempt_state["failures"] + 1
+            delay = min(15 * 60, 2 ** min(failures, 9))
+            try:
+                write_attempt_state(failures, time.time() + delay)
+            except OSError as state_exc:
+                logging.warning("Could not persist recovery attempt delay: %s", state_exc)
+            logging.warning("Personal Vault recovery attempt failed: %s", exc)
             error(
                 self, "Recovery failed",
-                "The recovery key was rejected or the vault could not be safely recovered. "
-                "No successful reset was confirmed. Check the key and try again.\n\n" + str(exc)
+                f"The recovery key was rejected or recovery could not complete. "
+                f"Try again after {delay} seconds if the key was incorrect."
             )
 
 
