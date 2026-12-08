@@ -42,7 +42,12 @@ def read_attempt_state():
         return validate_attempt_state(state, time.time())
     except Exception:
         # Corrupt persisted state must not silently reset the local delay.
-        return {"failures": 9, "locked_until": time.time() + 900}
+        locked_until = time.time() + 900
+        try:
+            write_attempt_state(9, locked_until)
+        except Exception:
+            pass
+        return {"failures": 9, "locked_until": locked_until}
 
 
 def write_attempt_state(failures: int, locked_until: float = 0):
