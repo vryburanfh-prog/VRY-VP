@@ -28,7 +28,7 @@
 
 ## Phase 1 — Separate application and data locations
 
-**Status: not started**
+**Status: in progress — resolver implemented; platform and migration QA pending**
 
 Implement two deliberate modes:
 
@@ -51,6 +51,16 @@ Implement two deliberate modes:
 - Continue using the cross-process lock per data directory.
 
 **Exit gate:** tests cover first launch, existing v0.4 data, missing config/vault pair, read-only install directory, portable-folder relocation, and migration rollback.
+
+
+### Initial implementation checkpoint
+
+- Added `vault_paths.py` and unit tests for path-selection precedence.
+- Existing beside-application `Vault Data` folders are preserved to avoid silently abandoning v0.4 data.
+- A new frozen/EXE installation defaults to `%LOCALAPPDATA%\\PersonalVault` unless `portable.flag` exists beside the EXE.
+- An explicit `portable.flag` selects the beside-application `Vault Data` folder.
+- Startup now displays a clear error if the selected data directory cannot be created or locked.
+- This is not yet a complete migration feature: no automatic move/copy of legacy data is performed. Windows path, permission, and actual portable-relocation tests remain required.
 
 ## Phase 2 — Windows build and packaging pipeline
 
