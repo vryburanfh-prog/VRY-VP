@@ -16,6 +16,7 @@ def qt_app():
 @pytest.fixture
 def window_with_test_storage(tmp_path, monkeypatch, qt_app):
     monkeypatch.setattr(vault, "VAULT_FILE", tmp_path / "vault.pvlt")
+    monkeypatch.setattr(vault, "BACKUP_DIR", tmp_path / "Backups")
     monkeypatch.setattr(vault, "create_encrypted_backup", lambda: None)
     monkeypatch.setattr(vault, "encrypt_payload", lambda *_args: b"test encrypted vault")
     window = VaultWindow(
@@ -211,3 +212,49 @@ def test_restore_backup_write_failure_preserves_current_vault_and_session(
     assert window.payload is original_payload
     assert window.salt == original_salt
     assert errors and errors[0][0] == "Restore failed"
+
+
+
+def test_restore_backup_success_updates_file_and_unlocked_session(
+    window_with_test_storage, tmp_path, monkeypatch
+):
+    window = window_with_test_storage
+    active_file = vault.VAULT_FILE
+    current_blob = b"current encrypted vault"
+    backup_blob = b"selected encrypted backup"
+    active_file.write_bytes(current_blob)
+    backup_file = tmp_path / "selected-backup.pvlt"
+    backup_file.write_bytes(backup_blob)
+    backup_target = vault.BACKUP_DIR / "pre-restore.pvlt"
+    restored_payload = {
+        "totp_secret": "B" * 32,
+        "entries": [{"category": "Work", "title": "Restored record"}],
+    }
+    _prepare_restore_dialog(monkeypatch, backup_file)
+    monkeypatch.setattr(
+        vault,
+        "decrypt_payload",
+        lambda *_args: (restored_payload, b"fedcba9876543210", 3),
+    )
+
+    def create_pre_restore_backup():
+        backup_target.parent.mkdir(parents=True, exist_ok=True)
+        backup_target.write_bytes(active_file.read_bytes())
+        return backup_target
+
+    monkeypatch.setattr(vault, "create_encrypted_backup", create_pre_restore_backup)
+    monkeypatch.setattr(QMessageBox, "information", lambda *_args, **_kwargs: QMessageBox.Ok)
+    errors = []
+    monkeypatch.setattr(
+        vault,
+        "error",
+        lambda _parent, title, message: errors.append((title, message)),
+    )
+
+    window.restore_backup()
+
+    assert active_file.read_bytes() == backup_blob
+    assert backup_target.read_bytes() == current_blob
+    assert window.payload is restored_payload
+    assert window.salt == b"fedcba9876543210"
+    assert errors == []
