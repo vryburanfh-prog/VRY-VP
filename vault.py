@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QHeaderView, QComboBox, QTextEdit, QAbstractItemView, QCheckBox,
     QFileDialog
 )
-from PySide6.QtCore import Qt, QTimer, QEvent
+from PySide6.QtCore import Qt, QTimer, QEvent, QObject
 import pyotp
 from filelock import FileLock, Timeout
 from vault_state import clipboard_matches_expected, validate_attempt_state, vault_setup_state
