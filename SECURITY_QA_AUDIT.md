@@ -255,3 +255,13 @@ The following changes have been added to the isolated hardening branch. Their ne
 - The app still reads the user-selected backup into memory before the decryptor enforces the maximum file size. A pre-read file-size check should be added before release.
 - The backup retention policy is best-effort if Windows or another process prevents deletion of an old backup; the condition is logged and does not invalidate the newly created backup.
 - No real anonymized legacy-v0.4 backup fixture has been supplied or tested.
+
+
+### Bounded file-read hardening — added after the initial Section 10 entry
+
+- Added a bounded file-read helper that checks file size before allocating its contents and checks the resulting byte length again after reading to reduce race-window exposure.
+- The active vault login path, selected-backup restore path, and PVLT2 pre-upgrade backup path now use the bounded reader.
+- Encrypted backup creation now applies the same file-size ceiling when copying the active vault.
+- The decryptor independently rejects encrypted input above the supported file-size ceiling before deriving a key.
+- Added tests for pre-read rejection, exact-limit reads, invalid limits, and oversized encrypted input being rejected before Argon2id key derivation.
+- These additions are awaiting the latest GitHub Actions run. They do not replace Windows-specific file-system testing.
