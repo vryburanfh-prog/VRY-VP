@@ -3,6 +3,14 @@
 from pathlib import Path
 
 
+def has_portable_marker(app_home: Path, bundle_home: Path | None = None) -> bool:
+    """Recognize an external marker (onedir) or bundled marker (onefile)."""
+    app_home = Path(app_home)
+    if (app_home / "portable.flag").is_file():
+        return True
+    return bool(bundle_home and (Path(bundle_home) / "portable.flag").is_file())
+
+
 def resolve_data_directory(
     app_home: Path,
     *,
