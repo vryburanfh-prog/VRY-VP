@@ -311,9 +311,10 @@ class VaultWindow(QMainWindow):
             actions.addWidget(b)
         layout.addLayout(actions)
 
+        self.clipboard_value = None
         self.clip_timer = QTimer(self)
         self.clip_timer.setSingleShot(True)
-        self.clip_timer.timeout.connect(lambda: QApplication.clipboard().clear())
+        self.clip_timer.timeout.connect(self.clear_clipboard_if_unchanged)
         self.refresh()
         self.idle_timer = QTimer(self)
         self.idle_timer.setSingleShot(True)
@@ -402,11 +403,18 @@ class VaultWindow(QMainWindow):
             self.save()
             self.refresh()
 
+    def clear_clipboard_if_unchanged(self):
+        clipboard = QApplication.clipboard()
+        if self.clipboard_value is not None and clipboard.text() == self.clipboard_value:
+            clipboard.clear()
+        self.clipboard_value = None
+
     def copy_selected(self, field):
         i = self.selected_index()
         if i is None:
             return
-        QApplication.clipboard().setText(self.payload["entries"][i].get(field, ""))
+        self.clipboard_value = self.payload["entries"][i].get(field, "")
+        QApplication.clipboard().setText(self.clipboard_value)
         self.clip_timer.start(30000)
         QMessageBox.information(self, "Copied", "Copied to clipboard. It will clear in 30 seconds.")
 
@@ -456,6 +464,7 @@ class VaultWindow(QMainWindow):
     def generate_password(self):
         alphabet = string.ascii_letters + string.digits + "!@#$%^&*()-_=+[]{}"
         value = "".join(secrets.choice(alphabet) for _ in range(24))
+        self.clipboard_value = value
         QApplication.clipboard().setText(value)
         self.clip_timer.start(30000)
         QMessageBox.information(self, "Generated", "A 24-character password was copied. Clipboard clears in 30 seconds.")
