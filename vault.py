@@ -328,6 +328,16 @@ class RecoveryKeyDialog(QDialog):
         finish.clicked.connect(self.accept)
         layout.addWidget(finish)
 
+    def reject(self):
+        if not self.confirm.isChecked():
+            QMessageBox.warning(
+                self, "Recovery key not stored",
+                "Please copy and safely store the recovery key before finishing setup. "
+                "Keep it separate from this computer and the vault data folder."
+            )
+            return
+        super().reject()
+
 
 class EntryDialog(QDialog):
     def __init__(self, entry=None, parent=None):
