@@ -130,3 +130,15 @@ def test_argon2id_parameters_are_versioned(monkeypatch, version, memory_cost):
 def test_key_derivation_rejects_invalid_password(password):
     with pytest.raises(ValueError, match="master password"):
         vault_crypto.derive_key(password, SALT, version=3)
+
+
+def test_decrypt_rejects_oversized_file_before_key_derivation(monkeypatch):
+    monkeypatch.setattr(vault_crypto, "MAX_VAULT_FILE_BYTES", 50)
+    monkeypatch.setattr(
+        vault_crypto,
+        "derive_key",
+        lambda *args, **kwargs: pytest.fail("KDF must not run for oversized input"),
+    )
+
+    with pytest.raises(ValueError, match="supported size limit"):
+        vault_crypto.decrypt_payload(vault_crypto.MAGIC_V3 + b"x" * 50, "password")
