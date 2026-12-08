@@ -403,3 +403,36 @@ From run [48017867376](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48
 Both artifacts expire 2027-01-07. Hashes are copied from CI logs and still require independent local recomputation after download. The current `main` branch remains at baseline commit `4428a774d8d9251af5b7fabf2a6c41162913d9c7`; no merge has occurred.
 
 **Release status remains not approved.** Real legacy-v0.4 fixture verification, clean Windows 10/11 no-Python first-run QA, remaining Windows permission/fault-condition tests, and independent artifact checksum verification remain open.
+
+
+## 16. Latest branch-head verification and merge-candidate checkpoint — 2026-12-08
+
+The current security branch head is `41ac57e9900486a427e976169cfcb938facd3906`; `main` remains at `4428a774d8d9251af5b7fabf2a6c41162913d9c7`. The branch is 147 commits ahead and zero behind. No merge has occurred.
+
+Workflow [48019006045](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48019006045) completed all four jobs successfully on the current branch head:
+
+- Linux QA: **100 pytest tests passed**.
+- Native Windows QA: **100 pytest tests passed**.
+- Ruff and Bandit completed successfully on both platforms. Bandit emitted expected B105 `nosec` annotation warnings for field-name literals; do not describe the logs as warning-free.
+- pip-audit: no known vulnerabilities found on either platform.
+- Windows portable onedir package: build and startup smoke test passed; portable ZIP and checksum manifest uploaded.
+- Windows single-file package: build and startup/portable-data-folder smoke test passed; executable and checksum manifest uploaded.
+
+Full-history Gitleaks scan [48019005444](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48019005444) also passed on this commit.
+
+Latest artifacts (expire 2027-01-07):
+
+- Single-file artifact ID `16149980029`; executable SHA-256 from the packaging log: `845dbd16863f1e5a00eb6d4672aa8fe17a710b6a210a5e0baa868d1693159757`.
+- Portable ZIP artifact ID `16148728135`; ZIP SHA-256 from the packaging log: `1ad99467433574aa7b11f86401613f506ac1101a8c77d4c5b2c87f0e8c702b7d`.
+
+These hashes have not been independently recomputed after downloading the artifacts. The Windows smoke tests ran on GitHub-hosted build runners; they do not replace clean Windows 10/11 first-run testing on a separate machine. The user-reported recovery, backup/restore, and relocation confirmations remain recorded as user-reported manual evidence.
+
+### Remaining acceptance limitations before public distribution
+
+1. Real anonymized legacy v0.4 PVLT2/PVLT3 fixture verification; the test fixture currently exercises the legacy KDF but is constructed, not an actual historical vault.
+2. Clean Windows 10/11 x64 first-run, no-Python, create/unlock, and core CRUD testing on a separate machine.
+3. Remaining permission/fault-condition and GUI behavior checks: clipboard/idle-lock, process-lock contention, read-only/permission-denied, disk-full/interrupted writes, corrupt/wrong-password backup handling, and log/secret-disclosure review.
+4. Independent checksum recomputation from downloaded release artifacts.
+5. Final release guide, versioned release notes, and explicit acceptance of the documented security limitations.
+
+**Merge recommendation:** open a reviewable pull request from the security branch to `main`, but do not merge or publish a production release until the acceptance items above are either completed or explicitly accepted by the owner. The current CI results establish a strong tested merge candidate, not formal production certification.
