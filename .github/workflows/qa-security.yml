@@ -42,13 +42,13 @@ jobs:
           python -m pip install -r requirements.txt -r requirements-dev.txt
 
       - name: Compile Python sources
-        run: python -m compileall -q vault.py vault_state.py vault_crypto.py vault_storage.py tests
+        run: python -m compileall -q vault.py vault_state.py vault_crypto.py vault_storage.py vault_paths.py tests
 
       - name: Run unit tests
         run: python -m pytest -q
 
       - name: Run Ruff
-        run: python -m ruff check --select E4,E7,E9,F vault.py vault_state.py vault_crypto.py vault_storage.py tests
+        run: python -m ruff check --select E4,E7,E9,F vault.py vault_state.py vault_crypto.py vault_storage.py vault_paths.py tests
 
       - name: Run Bandit
         run: python -m bandit -q -r vault.py vault_state.py vault_crypto.py vault_storage.py
