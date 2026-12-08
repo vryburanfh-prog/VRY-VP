@@ -13,6 +13,7 @@ __pycache__/
 Vault Data/
 vault.pvlt
 vault_config.json
+vault.recovery
 login_attempts.json
 *.pvlt
 *.pvlt.pre_v3_backup
