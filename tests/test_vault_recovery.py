@@ -1,3 +1,5 @@
+import hashlib
+
 import pytest
 from cryptography.exceptions import InvalidTag
 
@@ -8,7 +10,7 @@ def fast_kdf(monkeypatch):
     monkeypatch.setattr(
         vault_recovery,
         "_derive_recovery_key",
-        lambda recovery_key, salt: b"R" * 32,
+        lambda recovery_key, salt: hashlib.sha256(recovery_key.encode("ascii") + salt).digest(),
     )
 
 
