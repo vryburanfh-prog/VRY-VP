@@ -623,10 +623,24 @@ class VaultWindow(QMainWindow):
             return
         try:
             envelope, recovery_key = create_recovery_envelope(self.master_password)
+            # Stage the new key first. Keep the current recovery envelope valid
+            # unless the user confirms they have stored the replacement key.
+            dialog = RecoveryKeyDialog(recovery_key)
+            if dialog.exec() != QDialog.Accepted:
+                return
             atomic_write(RECOVERY_FILE, envelope)
-            RecoveryKeyDialog(recovery_key).exec()
+            QMessageBox.information(
+                self,
+                "Recovery key updated",
+                "The new recovery key is now active. Any previously saved recovery key is invalid."
+            )
         except Exception as exc:
-            error(self, "Recovery key update failed", str(exc))
+            error(
+                self,
+                "Recovery key update failed",
+                "The existing recovery key remains active unless the replacement was saved successfully.\n\n"
+                + str(exc)
+            )
 
     def backup_now(self):
         try:
