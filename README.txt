@@ -51,6 +51,7 @@ Recovery key and forgotten-password recovery
 - If you forget the master password, choose “Forgot master password? Recover with key” on the login screen, enter the recovery key, and set a new master password.
 - Your authenticator app is still required for normal sign-in after recovery.
 - A successful password reset re-encrypts the vault and rotates the recovery key. Store the newly displayed key; the previous key will no longer work.
+- While the vault is unlocked, use “Regenerate recovery key” if you need to replace a lost or damaged recovery envelope. This invalidates the previous key and displays a new one.
 - If both the master password and recovery key are lost, the encrypted vault cannot be recovered. The recovery envelope is not a cloud account reset service.
 - Never commit, email, or store the recovery key with the vault. Anyone possessing it can recover the current master password.
 - Older vaults receive a recovery envelope after the first successful login; the app then displays the key.
