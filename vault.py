@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QTimer, QEvent
 import pyotp
 from filelock import FileLock, Timeout
-from vault_state import vault_setup_state
+from vault_state import clipboard_matches_expected, vault_setup_state
 from vault_crypto import decrypt_payload, encrypt_payload
 from vault_storage import atomic_write
 
@@ -405,7 +405,7 @@ class VaultWindow(QMainWindow):
 
     def clear_clipboard_if_unchanged(self):
         clipboard = QApplication.clipboard()
-        if self.clipboard_value is not None and clipboard.text() == self.clipboard_value:
+        if clipboard_matches_expected(clipboard.text(), self.clipboard_value):
             clipboard.clear()
         self.clipboard_value = None
 
