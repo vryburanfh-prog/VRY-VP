@@ -64,7 +64,7 @@ Implement two deliberate modes:
 
 ## Phase 2 — Windows build and packaging pipeline
 
-**Status: not started**
+**Status: in progress — Windows onedir build workflow added; artifact validation pending**
 
 - Add a dedicated Windows GitHub Actions workflow using a supported Windows runner and a pinned Python version.
 - Install the exact tested application dependencies.
@@ -76,6 +76,17 @@ Implement two deliberate modes:
 - Do not embed test passwords, TOTP secrets, sample user vaults, or production data in the artifact.
 
 **Exit gate:** successful repeatable Windows build; package contains no user data; build artifact checksum is generated and independently verifiable.
+
+
+### Initial packaging pipeline implementation
+
+- Added `requirements-build.txt` with PyInstaller pinned to 6.22.3.
+- Added a Windows packaging job that waits for native Windows QA.
+- The job builds a PyInstaller `onedir` application, includes the README, and creates the explicit `portable.flag`.
+- It checks that no user `Vault Data` directory is embedded in the build.
+- It starts the packaged executable for a startup smoke-test window.
+- It creates a ZIP and SHA-256 manifest, then uploads both as a 30-day GitHub Actions artifact.
+- This is a build pipeline, not yet a verified downloadable release. The first successful Windows artifact and its smoke-test result must be inspected before distribution.
 
 ## Phase 3 — Clean-machine and portability QA
 
