@@ -161,3 +161,14 @@ A ZIP containing an onedir application folder is the safest first milestone. It 
 ## Current release decision
 
 **Not ready for public production distribution.** Windows CI packaging and artifact checksum verification are complete on the security branch. Real legacy-fixture verification, Git-history scanning, complete Windows data-location/permission testing, clean-machine first-run/login/backup/restore testing, and portable relocation remain open.
+
+
+### User-reported manual QA checkpoint — 2026-12-08
+
+The user has confirmed successful manual completion of the following release-readiness checks:
+
+- Offline recovery using the separately stored recovery key.
+- Encrypted backup creation and restore.
+- Relocation of the application and separate `Vault Data` folder to another location or Windows computer, followed by successful use.
+
+These confirmations close the corresponding user-operated recovery, backup/restore, and relocation checks in the manual QA checklist. They are recorded as user-reported test evidence; they are not equivalent to independently observed clean-machine testing or a formal QA certification. Remaining Phase 3 checks include clean Windows 10/11 first-run and no-Python validation, synthetic CRUD/search/sort testing, clipboard and idle-lock behavior, process-lock contention, permissions/read-only/full-disk/interrupted-write cases, corrupt/wrong-vault backup handling, and log/secret-disclosure review.
