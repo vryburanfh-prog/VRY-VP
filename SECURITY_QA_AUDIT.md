@@ -312,3 +312,16 @@ The QA workflow now pins its GitHub-maintained checkout and Python setup actions
 Added `DESKTOP_RELEASE_ROADMAP.md`, defining the staged path to a standalone Windows portable ZIP: security gates, portable/per-user data separation, Windows onedir packaging, clean-machine and relocation QA, checksums, documentation, and maintenance. It explicitly keeps release distribution blocked until the required security and Windows QA gates pass.
 
 The latest documentation-only update is subject to its own CI run. The 64-test checkpoint above is the last completed code-and-workflow verification at the time this section was written.
+
+
+## 13. Portable/per-user data path foundation — 2026-12-08
+
+- Added a pure data-directory resolver with precedence for explicit portable mode, an existing legacy beside-application data folder, and per-user Local AppData for new frozen installations.
+- Existing v0.4 folders remain in place and continue to be selected; no automatic move or destructive migration occurs.
+- A `portable.flag` marker beside the executable explicitly selects the portable `Vault Data` folder.
+- New frozen installations without a legacy folder or marker select `%LOCALAPPDATA%\PersonalVault`.
+- Startup now reports directory creation or lock-access failures rather than failing without a useful message.
+- Added path-precedence unit tests and included the new module in compile, Ruff, and Bandit workflow commands.
+- Updated the README and desktop release roadmap with the two modes and current migration limitations.
+
+**Not yet verified:** the path resolver's latest CI run is pending. Windows-specific path semantics, Program Files permissions, standard-user behavior, migration/rollback, and moving a portable folder to a second PC remain external QA gates.
