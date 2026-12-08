@@ -184,3 +184,22 @@ At commit `090ef8616c3daab6fa278e366721048f4f17f4cf`, workflow run [48014872816]
 - The new restore regression verifies that if the pre-restore safety-backup helper returns no backup, the active vault bytes and in-memory state remain unchanged and no replacement write occurs.
 
 The Windows one-file and onedir packaging jobs were still running when this checkpoint was recorded. A subsequent documentation-only commit triggered a separate workflow, which must also complete successfully before the branch head is fully CI-verified.
+
+
+### Latest restore-hardening Windows package checkpoint — 2026-12-08
+
+Workflow run [48014872816](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48014872816), at code commit `090ef8616c3daab6fa278e366721048f4f17f4cf`, completed successfully:
+
+- Linux QA: passed; **92 pytest tests**.
+- Windows QA: passed; **92 pytest tests**.
+- Ruff, Bandit, and pip-audit: passed on both QA platforms.
+- Windows PyInstaller one-file build: passed; startup smoke test confirmed the portable data directory was created beside the EXE and then cleaned from the artifact output.
+- Windows onedir build: passed; startup smoke test passed and the portable ZIP was created.
+- Both artifacts uploaded successfully; no test vault data was retained in the package output.
+
+Verified checksums from the Windows packaging logs:
+
+- `PersonalVault.exe`: `e02d9e9b434c586930a5734727c3209ef213de666836638e0b17caf1fa69d9a9`
+- `PersonalVault-Windows-x64-Portable.zip`: `414e8e8d1a256f92182cf806a3c56fedfa94f9860d3cc74b72592c6e3485d6fa`
+
+Artifacts are available from the workflow run for 30 days (until 2027-01-07). This validates packaging and startup smoke tests, not a clean Windows 10/11 user-machine acceptance test. The run tested code commit `090ef861`; later commits in this branch are documentation-only, and their own workflow runs remain pending.
