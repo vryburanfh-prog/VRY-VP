@@ -173,12 +173,12 @@ The following updates apply to the isolated branch `security/phase-1-hardening-b
 | Finding | Current status | Evidence / remaining gate |
 |---|---|---|
 | PV-SEC-002 | **Implemented; unit-tested** | Startup distinguishes new, existing, and incomplete file pairs. Incomplete pairs fail closed. Pure state tests cover all four combinations. |
-| PV-SEC-003 | **Implemented; GUI fault tests pending** | Close now retries a failed save or keeps the vault open on Cancel. Automated fault-injection of Qt close behavior is still required. |
+| PV-SEC-003 | **Implemented; GUI close and save-integrity tests passing** | Close retries a failed save or keeps the vault open on Cancel. Save now fails closed if the active vault is missing or its before-image backup cannot be created and verified. Linux/Windows GUI and save fault-injection tests pass; remaining clean-machine disk/permission fault cases are still open. |
 | PV-SEC-005 | **Implemented; integration test pending** | An exclusive cross-platform file lock is acquired for the application session. A two-process contention/crash-recovery test remains required before closure. |
 | PV-SEC-006 | **Implemented; boundary tests added** | Decrypted payloads and restored backups pass the same structural and bounded-size validation. Compatibility fixtures for real legacy vault versions and malformed encrypted files remain required. |
 | PV-SEC-011 | **Partially addressed** | Development test tooling now selects pytest 9.0.3 or later. Dependency audit passed on commit `2917a1cf48c5f000cef3cdb39f0dcc88edf0926f`; direct application dependency ranges are not yet fully locked. |
 | PV-SEC-012 | **Partially addressed** | A GitHub Actions workflow now runs compilation, pytest, Ruff, Bandit, and pip-audit. All five stages passed on commit `2917a1cf48c5f000cef3cdb39f0dcc88edf0926f`. Later commits adding the process lock and additional boundary tests are awaiting their own CI results. This is not full release QA. |
-| PV-SEC-013 | **Partially addressed** | A strict `.gitignore` now excludes local vault data, secrets, environments, and build output. A full Git history scan is still required. |
+| PV-SEC-013 | **Current historical scan passed; ongoing protection required** | Strict `.gitignore` rules exclude local vault data, secrets, environments, build output, and recovery transaction journals. Gitleaks scanned 141 commits with no detections, and a separate historical path audit found no known vault-data or credential-file paths. Repeat the scan on future history changes. |
 
 ### Current verified CI checkpoint
 
@@ -365,3 +365,41 @@ These checksums have not yet been independently recomputed from downloaded artif
 5. Download the current run's artifacts and independently recompute both SHA-256 values before any production distribution.
 
 **Current decision: not approved for public production distribution.** CI and package smoke tests are green, but the open gates above remain material. No merge to `main` or public release is authorized by this checkpoint.
+
+
+## 15. Save-integrity remediation and full-history scan — 2026-12-08
+
+### PV-SEC-003 save-path extension
+
+A further save-path gap was found during review: `VaultWindow.save()` previously ignored a `None` return from the encrypted-backup helper and could continue writing the live vault without a verified before-image. The save path now:
+
+- Refuses to recreate an unexpectedly missing active vault file.
+- Reads and retains the active vault's bounded before-image.
+- Requires the safety-backup helper to return a path.
+- Verifies the backup bytes exactly match the active vault before-image.
+- Rechecks that the active vault has not changed during backup creation before replacing it.
+- Performs no encryption/replacement write if any check fails.
+
+Four new regression tests cover unavailable backup, missing active vault, mismatched backup, and successful save after verified backup.
+
+At application/test commit `4f7bc1af178f752194bd5da83d79743aa9b7b861`, workflow run [48017867376](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48017867376) passed:
+
+- Linux: **96 pytest tests passed**.
+- Windows: **96 pytest tests passed**.
+- Ruff, Bandit, and pip-audit passed on both platforms.
+- Windows onedir and single-file packaging, startup smoke tests, and artifact uploads passed.
+
+### Historical repository scan
+
+Workflow run [48017867115](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48017867115) completed successfully. It scanned **141 commits** across fetched Git refs with Gitleaks 8.24.3 and reported no detected secrets. The additional filename scan found no known vault-data or credential-file paths in history. The workflow uses a SHA-pinned Gitleaks v3.0.0 action and scans all history with `--log-opts="--all"`. This does not replace future scans or prove the absence of every conceivable secret or binary-data pattern.
+
+### Current artifact checkpoint
+
+From run [48017867376](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48017867376):
+
+- Single-file EXE artifact ID `16148501314`; SHA-256 `20d5c75d471f8088e38329765ff5dcb87813301406fd69f2b6e88cb65742334c`.
+- Portable ZIP artifact ID `16148296805`; SHA-256 `dfbade834bbbe0e2931b6b16089052cdebebf9b66c2dea303132dae2f29ed1bb`.
+
+Both artifacts expire 2027-01-07. Hashes are copied from CI logs and still require independent local recomputation after download. The current `main` branch remains at baseline commit `4428a774d8d9251af5b7fabf2a6c41162913d9c7`; no merge has occurred.
+
+**Release status remains not approved.** Real legacy-v0.4 fixture verification, clean Windows 10/11 no-Python first-run QA, remaining Windows permission/fault-condition tests, and independent artifact checksum verification remain open.

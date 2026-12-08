@@ -22,7 +22,7 @@
 - Implement and test offline master-password recovery with a separately stored high-entropy recovery key; verify recovery-key rotation and vault preservation.
 - Test a real anonymized v0.4 PVLT2/PVLT3 vault fixture without changing the original.
 - Validate the TOTP assurance model and avoid claiming independent MFA while the TOTP secret is stored inside the encrypted payload.
-- Complete a Git-history scan for accidentally committed vault files, credentials, or secrets.
+- Complete a Git-history scan for accidentally committed vault files, credentials, or secrets. **Completed on 2026-12-08:** Gitleaks scanned 141 commits with no detections, and the historical sensitive-file-path check found no known vault-data or credential-file paths.
 - Keep dependency and GitHub Actions audits green.
 
 **Exit gate:** no unresolved Critical or High data-loss/confidentiality issue; all automated security checks pass.
@@ -160,7 +160,7 @@ A ZIP containing an onedir application folder is the safest first milestone. It 
 
 ## Current release decision
 
-**Not ready for public production distribution.** Current branch head `5d9f8b88916ceba102b98fc0bc30c936e92407b3` passed all four jobs in workflow run [48015389198](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48015389198): Linux QA (92 tests), native Windows QA (92 tests), Windows onedir packaging/startup smoke test, and Windows single-file packaging/startup/data-folder smoke test. Both artifacts were uploaded successfully. The user has reported successful offline recovery, encrypted backup/restore, and portable-folder relocation. Remaining release gates include a complete Git-history secret/data scan, verification against a real anonymized legacy v0.4 vault fixture (the current PVLT2 test is constructed), clean-machine Windows 10/11 first-run and no-Python testing, remaining Windows permission/fault-condition tests, and independent verification of the latest downloaded artifact checksums. These CI results do not constitute independent cryptographic review or formal production acceptance.
+**Not ready for public production distribution.** Application/test commit `4f7bc1af178f752194bd5da83d79743aa9b7b861` passed all four jobs in workflow run [48017867376](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48017867376): Linux QA (96 tests), native Windows QA (96 tests), Windows onedir packaging/startup smoke test, and Windows single-file packaging/startup/data-folder smoke test. Both artifacts were uploaded successfully. The full-history Gitleaks scan examined 141 commits and found no detected secrets; the separate historical path check found no known vault-data or credential-file paths. The user has reported successful offline recovery, encrypted backup/restore, and portable-folder relocation. Remaining release gates include verification against a real anonymized legacy v0.4 vault fixture (the current PVLT2 test is constructed), clean-machine Windows 10/11 first-run and no-Python testing, remaining Windows permission/fault-condition tests, and independent verification of the latest downloaded artifact checksums. These CI results do not constitute independent cryptographic review or formal production acceptance.
 
 
 ### User-reported manual QA checkpoint — 2026-12-08
@@ -220,3 +220,23 @@ Current artifacts (available until 2027-01-07):
 - [Portable ZIP artifact](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48015389198/artifacts/16146763942), artifact ID `16146763942`; ZIP SHA-256: `54e0f8b112b2af77dd800ef364144376a082be8bb3cd225948b491c763dbd930`.
 
 These hashes were read from the Windows packaging logs; they have not yet been independently recomputed from locally downloaded artifacts. The current artifact run is the preferred download source; the older run `48014872816` should no longer be treated as the latest package.
+
+
+### Latest save-integrity, history-scan, and package checkpoint — 2026-12-08
+
+Application/test commit `4f7bc1af178f752194bd5da83d79743aa9b7b861` passed workflow run [48017867376](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48017867376):
+
+- Linux QA: **96 passed**.
+- Native Windows QA: **96 passed**.
+- Ruff, Bandit, and pip-audit passed on both platforms. Bandit emitted expected B105 warnings for the literal field name `password`, explicitly annotated `# nosec B105`; the checks completed successfully.
+- Windows onedir package build, startup smoke test, portable ZIP creation, and upload passed.
+- Windows single-file EXE build, startup/portable-data-folder smoke test, checksum generation, and upload passed.
+
+The full-history scan in run [48017867115](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48017867115) examined **141 commits**, reported no detected secrets, and found no known vault-data or credential-file paths. The scan workflow is pinned to the verified Gitleaks v3.0.0 action commit and scans all fetched Git refs; it also performs a historical filename check. This is a scanner result, not a guarantee that every possible secret pattern or renamed binary has been identified.
+
+Latest Windows artifacts (available until 2027-01-07):
+
+- [Single-file PersonalVault.exe](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48017867376/artifacts/16148501314), artifact ID `16148501314`; EXE SHA-256: `20d5c75d471f8088e38329765ff5dcb87813301406fd69f2b6e88cb65742334c`.
+- [Portable onedir ZIP](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48017867376/artifacts/16148296805), artifact ID `16148296805`; ZIP SHA-256: `dfbade834bbbe0e2931b6b16089052cdebebf9b66c2dea303132dae2f29ed1bb`.
+
+Checksums above are from the Windows packaging logs and have not yet been independently recomputed from downloaded artifacts. The current app/test code has passed CI; a subsequent documentation-only checkpoint does not change the packaged application. Public production distribution remains blocked by the outstanding Phase 3 and legacy-format checks listed above.
