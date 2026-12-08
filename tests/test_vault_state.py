@@ -25,3 +25,31 @@ def test_vault_setup_state(config_exists, vault_exists, expected):
 )
 def test_partial_vault_is_never_treated_as_new(config_exists, vault_exists):
     assert vault_setup_state(config_exists, vault_exists) != "new"
+
+
+def test_payload_validator_accepts_valid_payload():
+    from vault_state import validate_vault_payload
+
+    payload = {"totp_secret": "A" * 32, "entries": [{"title": "Example"}]}
+    assert validate_vault_payload(payload) is payload
+
+
+def test_payload_validator_rejects_invalid_totp_secret():
+    from vault_state import validate_vault_payload
+
+    with pytest.raises(ValueError):
+        validate_vault_payload({"totp_secret": "bad!", "entries": []})
+
+
+def test_payload_validator_rejects_non_object_entry():
+    from vault_state import validate_vault_payload
+
+    with pytest.raises(ValueError):
+        validate_vault_payload({"totp_secret": "A" * 32, "entries": ["invalid"]})
+
+
+def test_payload_validator_rejects_non_string_entry_fields():
+    from vault_state import validate_vault_payload
+
+    with pytest.raises(ValueError):
+        validate_vault_payload({"totp_secret": "A" * 32, "entries": [{"title": 42}]})
