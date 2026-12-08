@@ -69,3 +69,8 @@ def validate_vault_payload(payload: object) -> dict:
         raise ValueError("Vault payload exceeds the supported size limit.")
 
     return payload
+
+
+def clipboard_matches_expected(current_text: str, expected_text: str | None) -> bool:
+    """Return whether the clipboard still contains the value copied by the vault."""
+    return expected_text is not None and current_text == expected_text
