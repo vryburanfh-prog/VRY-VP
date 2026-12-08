@@ -104,3 +104,29 @@ def test_encryption_rejects_invalid_salt():
 def test_unsupported_kdf_version_is_rejected():
     with pytest.raises(ValueError, match="Unsupported"):
         vault_crypto.derive_key("password", SALT, version=4)
+
+
+@pytest.mark.parametrize(("version", "memory_cost"), [(2, 65536), (3, 131072)])
+def test_argon2id_parameters_are_versioned(monkeypatch, version, memory_cost):
+    captured = {}
+
+    def fake_hash_secret_raw(**kwargs):
+        captured.update(kwargs)
+        return KEY
+
+    monkeypatch.setattr(vault_crypto, "hash_secret_raw", fake_hash_secret_raw)
+
+    assert vault_crypto.derive_key("a master passphrase", SALT, version) == KEY
+    assert captured["secret"] == b"a master passphrase"
+    assert captured["salt"] == SALT
+    assert captured["time_cost"] == 3
+    assert captured["memory_cost"] == memory_cost
+    assert captured["parallelism"] == 2
+    assert captured["hash_len"] == 32
+    assert captured["type"] == vault_crypto.Type.ID
+
+
+@pytest.mark.parametrize("password", ["", None, 123])
+def test_key_derivation_rejects_invalid_password(password):
+    with pytest.raises(ValueError, match="master password"):
+        vault_crypto.derive_key(password, SALT, version=3)
