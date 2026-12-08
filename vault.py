@@ -675,7 +675,11 @@ class VaultWindow(QMainWindow):
             )
             if answer != QMessageBox.Yes:
                 return
-            create_encrypted_backup()
+            pre_restore_backup = create_encrypted_backup()
+            if pre_restore_backup is None:
+                raise OSError(
+                    "A safety backup could not be created. The current vault was not changed."
+                )
             atomic_write(VAULT_FILE, backup_blob)
             self.payload, self.salt = restored_payload, restored_salt
             self.refresh()
