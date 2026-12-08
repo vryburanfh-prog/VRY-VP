@@ -75,14 +75,17 @@ def test_truncated_or_unknown_format_is_rejected():
         vault_crypto.decrypt_payload(b"OTHER" + b"x" * 60, "password")
 
 
-def test_pvlt2_legacy_file_remains_readable(monkeypatch):
-    monkeypatch.setattr(vault_crypto, "derive_key", lambda password, salt, version=3: KEY)
+def test_pvlt2_legacy_file_remains_readable_with_versioned_argon2id():
+    # Construct an isolated, non-sensitive PVLT2 compatibility fixture using
+    # the actual legacy KDF parameters and authenticated-data domain.
+    password = "legacy compatibility test password"
     nonce = b"N" * 12
     raw = json.dumps(PAYLOAD, ensure_ascii=False).encode("utf-8")
-    ciphertext = AESGCM(KEY).encrypt(nonce, raw, vault_crypto.AAD_V2)
+    legacy_key = vault_crypto.derive_key(password, SALT, version=2)
+    ciphertext = AESGCM(legacy_key).encrypt(nonce, raw, vault_crypto.AAD_V2)
     legacy_blob = vault_crypto.MAGIC_V2 + SALT + nonce + ciphertext
 
-    restored, salt, version = vault_crypto.decrypt_payload(legacy_blob, "legacy password")
+    restored, salt, version = vault_crypto.decrypt_payload(legacy_blob, password)
 
     assert restored == PAYLOAD
     assert salt == SALT
