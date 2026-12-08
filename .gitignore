@@ -14,6 +14,7 @@ Vault Data/
 vault.pvlt
 vault_config.json
 vault.recovery
+vault.recovery.transaction
 login_attempts.json
 *.pvlt
 *.pvlt.pre_v3_backup
