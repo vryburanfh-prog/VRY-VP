@@ -25,3 +25,20 @@ def test_data_directory_resolution(
         legacy_data_exists=legacy,
         local_appdata=local_appdata,
     ) == expected
+
+
+def test_portable_marker_can_be_external_or_bundled(tmp_path):
+    from vault_paths import has_portable_marker
+
+    app_home = tmp_path / "app"
+    bundle_home = tmp_path / "bundle"
+    app_home.mkdir()
+    bundle_home.mkdir()
+    assert not has_portable_marker(app_home, bundle_home)
+
+    (bundle_home / "portable.flag").touch()
+    assert has_portable_marker(app_home, bundle_home)
+
+    (bundle_home / "portable.flag").unlink()
+    (app_home / "portable.flag").touch()
+    assert has_portable_marker(app_home, bundle_home)
