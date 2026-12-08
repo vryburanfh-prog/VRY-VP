@@ -160,7 +160,7 @@ A ZIP containing an onedir application folder is the safest first milestone. It 
 
 ## Current release decision
 
-**Not ready for public production distribution.** Windows CI packaging and artifact checksum verification are complete on the security branch. Real legacy-fixture verification, Git-history scanning, complete Windows data-location/permission testing, clean-machine first-run/login/backup/restore testing, and portable relocation remain open.
+**Not ready for public production distribution.** The earlier Windows packaging checkpoint is verified, and the user has since reported successful recovery, backup/restore, and portable-folder relocation tests. The latest restore-hardening commit has passed both Linux and Windows QA (92 tests on each platform), while its two packaging jobs and the documentation-triggered workflow are still pending at the time of this update. Remaining release gates include real legacy-fixture verification, a complete Git-history secret/data scan, clean-machine Windows 10/11 first-run and no-Python testing, remaining Windows permission/fault-condition tests, and final artifact/checksum verification for the latest code.
 
 
 ### User-reported manual QA checkpoint — 2026-12-08
@@ -172,3 +172,15 @@ The user has confirmed successful manual completion of the following release-rea
 - Relocation of the application and separate `Vault Data` folder to another location or Windows computer, followed by successful use.
 
 These confirmations close the corresponding user-operated recovery, backup/restore, and relocation checks in the manual QA checklist. They are recorded as user-reported test evidence; they are not equivalent to independently observed clean-machine testing or a formal QA certification. Remaining Phase 3 checks include clean Windows 10/11 first-run and no-Python validation, synthetic CRUD/search/sort testing, clipboard and idle-lock behavior, process-lock contention, permissions/read-only/full-disk/interrupted-write cases, corrupt/wrong-vault backup handling, and log/secret-disclosure review.
+
+
+### Restore safety-backup regression checkpoint — 2026-12-08
+
+At commit `090ef8616c3daab6fa278e366721048f4f17f4cf`, workflow run [48014872816](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48014872816) completed its Linux and Windows QA jobs successfully:
+
+- Linux pytest: **92 passed**.
+- Windows pytest: **92 passed**.
+- Ruff, Bandit, and pip-audit: passed on both platforms.
+- The new restore regression verifies that if the pre-restore safety-backup helper returns no backup, the active vault bytes and in-memory state remain unchanged and no replacement write occurs.
+
+The Windows one-file and onedir packaging jobs were still running when this checkpoint was recorded. A subsequent documentation-only commit triggered a separate workflow, which must also complete successfully before the branch head is fully CI-verified.
