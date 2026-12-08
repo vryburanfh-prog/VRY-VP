@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt, QTimer, QEvent
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from argon2.low_level import hash_secret_raw, Type
 import pyotp
+from vault_state import vault_setup_state
 
 # Portable paths: data lives beside the EXE or source script.
 if getattr(sys, "frozen", False):
@@ -526,15 +527,6 @@ class VaultWindow(QMainWindow):
                 return
         self.master_password = None
         super().closeEvent(event)
-
-def vault_setup_state(config_exists: bool, vault_exists: bool) -> str:
-    """Return 'new', 'existing', or 'incomplete' without modifying either file."""
-    if not config_exists and not vault_exists:
-        return "new"
-    if config_exists and vault_exists:
-        return "existing"
-    return "incomplete"
-
 
 def main():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
