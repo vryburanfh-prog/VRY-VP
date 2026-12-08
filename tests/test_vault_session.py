@@ -1,7 +1,7 @@
 import os
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 import vault
 from vault import VaultWindow
@@ -50,3 +50,57 @@ def test_session_close_preserves_unrelated_clipboard_content(window_with_test_st
     window.close()
 
     assert clipboard.text() == "new unrelated content"
+
+
+def test_close_cancel_keeps_vault_window_open_after_save_failure(
+    window_with_test_storage, qt_app, monkeypatch
+):
+    window = window_with_test_storage
+    original_save = window.save
+    window.show()
+    qt_app.processEvents()
+
+    def fail_save():
+        raise OSError("simulated disk failure")
+
+    monkeypatch.setattr(window, "save", fail_save)
+    monkeypatch.setattr(
+        QMessageBox,
+        "critical",
+        lambda *_args, **_kwargs: QMessageBox.Cancel,
+    )
+
+    assert window.close() is False
+    assert window.isVisible()
+    assert window.master_password == "test master password"
+
+    # Restore a working save path so fixture cleanup can close the window.
+    monkeypatch.setattr(window, "save", original_save)
+    assert window.close() is True
+
+
+def test_close_retry_repeats_save_and_closes_only_after_success(
+    window_with_test_storage, qt_app, monkeypatch
+):
+    window = window_with_test_storage
+    window.show()
+    qt_app.processEvents()
+    attempts = []
+
+    def fail_once_then_save():
+        attempts.append("attempt")
+        if len(attempts) == 1:
+            raise OSError("simulated transient disk failure")
+        return None
+
+    monkeypatch.setattr(window, "save", fail_once_then_save)
+    monkeypatch.setattr(
+        QMessageBox,
+        "critical",
+        lambda *_args, **_kwargs: QMessageBox.Retry,
+    )
+
+    assert window.close() is True
+    assert len(attempts) == 2
+    assert not window.isVisible()
+    assert window.master_password is None
