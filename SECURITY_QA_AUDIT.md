@@ -7,7 +7,7 @@
 **Reviewed:** 2026-12-08  
 **Scope:** Static review of `vault.py`, `requirements.txt`, and `README.txt`.
 
-> This is a source review and remediation register, not a completed penetration test, independent cryptographic audit, or executed QA certification. No test suite was present in the repository tree at the reviewed baseline, and no application tests have yet been executed.
+> This document began as a source review of the original `main` baseline. The statement that no tests or CI existed refers only to that historical baseline. Subsequent branch remediation, automated tests, and current verification checkpoints are recorded below. This remains a remediation register, not a completed penetration test, independent cryptographic audit, or formal QA certification.
 
 ## 1. Baseline inventory
 
@@ -336,3 +336,32 @@ At commit `310cf23bc0f17432b01a0aac201f653f9b94bf27`, workflow run `47964372406`
 - No known dependency vulnerabilities were reported.
 
 The new path resolver tests are included in this count. This verifies the pure path-selection rules in Linux CI; it does not yet prove Windows ACL behavior, standard-user access, legacy migration, or cross-PC relocation.
+
+
+## 14. Current branch-head QA and remaining release blockers — 2026-12-08
+
+The current branch head is `5d9f8b88916ceba102b98fc0bc30c936e92407b3`. Workflow run [48015389198](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48015389198) completed successfully across all four jobs:
+
+- Linux QA: 92 pytest tests passed; Ruff, Bandit, and pip-audit passed.
+- Native Windows QA: 92 pytest tests passed; Ruff, Bandit, and pip-audit passed.
+- Windows onedir package and startup smoke test passed; portable ZIP and checksum manifest were created and uploaded.
+- Windows single-file package and startup/data-folder smoke test passed; executable and checksum manifest were uploaded.
+
+Bandit logged B105 warnings for the literal string `password` in the field-limit dictionary. The source line is intentionally annotated `# nosec B105`; the warning did not fail the scan. This should not be represented as a clean warning-free Bandit log.
+
+The latest artifacts are available from the [workflow run](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48015389198):
+
+- Single-file executable SHA-256 from the Windows job log: `597bebb9afa81faf5dff6ee37ef901bbc0a4c0c6a78599fe1b5d369d0e5949cd`.
+- Portable ZIP SHA-256 from the Windows job log: `54e0f8b112b2af77dd800ef364144376a082be8bb3cd225948b491c763dbd930`.
+
+These checksums have not yet been independently recomputed from downloaded artifacts. User-reported recovery, backup/restore, and relocation checks are recorded in the roadmap; they are not independent observation of a clean Windows machine.
+
+### Open release gates
+
+1. Full Git-history scan for accidentally committed credentials, recovery keys, encrypted vaults, backups, and other sensitive data. The repository ignore rules reduce future accidental additions but do not inspect prior commits. The GitHub connector does not expose GitHub's secret-scanning alert endpoints, and no complete historical scan has been performed.
+2. A real anonymized v0.4 PVLT2/PVLT3 fixture. Current tests construct a PVLT2-format fixture using the documented format constants and verify decryption, but do not prove compatibility with an actual historical v0.4-generated file. Do not upload a real sensitive vault; use a synthetic vault created by the legacy v0.4 application or a safely anonymized fixture.
+3. Clean Windows 10/11 x64 first-run, create/unlock, CRUD/search/sort, and no-Python validation on a machine separate from the build runner.
+4. Remaining Windows fault-condition checks: clipboard/idle-lock behavior, real application process-lock contention, read-only and permission-denied locations, disk-full/interrupted writes, corrupt/wrong-password backup handling, and log/secret-disclosure review.
+5. Download the current run's artifacts and independently recompute both SHA-256 values before any production distribution.
+
+**Current decision: not approved for public production distribution.** CI and package smoke tests are green, but the open gates above remain material. No merge to `main` or public release is authorized by this checkpoint.
