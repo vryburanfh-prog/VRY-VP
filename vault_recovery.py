@@ -5,6 +5,7 @@ allows a holder of that key to recover the current master password so the
 existing encrypted vault can be re-encrypted under a replacement password.
 It must never be stored beside the vault or embedded in the application.
 """
+import re
 import secrets
 
 from argon2.low_level import hash_secret_raw, Type
@@ -20,7 +21,7 @@ MAX_MASTER_PASSWORD_BYTES = 1024
 
 
 def _derive_recovery_key(recovery_key: str, salt: bytes) -> bytes:
-    if not isinstance(recovery_key, str) or len(recovery_key) < 40:
+    if not isinstance(recovery_key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", recovery_key):
         raise ValueError("Invalid recovery key.")
     if len(salt) != SALT_BYTES:
         raise ValueError("Invalid recovery envelope salt.")
