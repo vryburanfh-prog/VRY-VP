@@ -436,3 +436,9 @@ These hashes have not been independently recomputed after downloading the artifa
 5. Final release guide, versioned release notes, and explicit acceptance of the documented security limitations.
 
 **Merge recommendation:** open a reviewable pull request from the security branch to `main`, but do not merge or publish a production release until the acceptance items above are either completed or explicitly accepted by the owner. The current CI results establish a strong tested merge candidate, not formal production certification.
+
+### Independent artifact checksum verification addendum — 2026-12-08
+
+Both artifacts from workflow [48019006045](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48019006045) were downloaded and inspected. The EXE extracted from artifact 16149980029 hashed to 845dbd16863f1e5a00eb6d4672aa8fe17a710b6a210a5e0baa868d1693159757, exactly matching the included SHA256SUMS.txt. The portable package ZIP extracted from artifact 16148728135 hashed to 1ad99467433574aa7b11f86401613f506ac1101a8c77d4c5b2c87f0e8c702b7d, exactly matching its included manifest. The single-file artifact ZIP contained only the EXE and manifest; the portable artifact ZIP contained the portable package ZIP and manifest.
+
+**Result:** independent checksum verification is complete for these exact artifacts. This does not certify clean-machine compatibility or close the remaining Windows acceptance tests.
