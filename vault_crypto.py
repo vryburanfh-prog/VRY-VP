@@ -11,6 +11,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from vault_state import MAX_VAULT_PAYLOAD_BYTES, validate_vault_payload
 
+MAX_VAULT_FILE_BYTES = MAX_VAULT_PAYLOAD_BYTES + 49
+
 MAGIC_V2 = b"PVLT2"
 MAGIC_V3 = b"PVLT3"
 AAD_V2 = b"PersonalVault:portable:v2"
@@ -49,6 +51,8 @@ def encrypt_payload(payload: dict, password: str, salt: bytes) -> bytes:
 def decrypt_payload(blob: bytes, password: str) -> tuple[dict, bytes, int]:
     if not isinstance(blob, bytes) or len(blob) < 49:
         raise ValueError("Invalid or damaged vault file.")
+    if len(blob) > MAX_VAULT_FILE_BYTES:
+        raise ValueError("Vault file exceeds the supported size limit.")
     if blob.startswith(MAGIC_V2):
         version, aad = 2, AAD_V2
     elif blob.startswith(MAGIC_V3):
