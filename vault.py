@@ -480,6 +480,9 @@ class VaultWindow(QMainWindow):
                     continue
                 event.ignore()
                 return
+        # Do not leave a vault-copied secret in the system clipboard after locking.
+        self.clip_timer.stop()
+        self.clear_clipboard_if_unchanged()
         self.master_password = None
         super().closeEvent(event)
 
