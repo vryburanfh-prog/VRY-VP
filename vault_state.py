@@ -15,7 +15,7 @@ ENTRY_FIELD_LIMITS = {
     "title": 200,
     "website": 2_048,
     "username": 1_024,
-    "password": 4_096,
+    "password": 4_096,  # nosec B105 - numeric field-size limit, not a credential
     "notes": 10_000,
 }
 
