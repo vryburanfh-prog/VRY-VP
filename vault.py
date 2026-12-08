@@ -287,9 +287,13 @@ class RecoveryDialog(QDialog):
             atomic_write(VAULT_FILE, new_blob)
             try:
                 atomic_write(RECOVERY_FILE, new_envelope)
+                # Ensure a fresh backup exists under the replacement password too.
+                if create_encrypted_backup() is None:
+                    raise OSError("A post-reset safety backup could not be created.")
             except Exception:
-                # Best-effort rollback keeps the original password/envelope pair valid.
+                # Restore the original matching vault/envelope pair if the reset cannot finish.
                 atomic_write(VAULT_FILE, old_blob)
+                atomic_write(RECOVERY_FILE, envelope)
                 raise
 
             try:
