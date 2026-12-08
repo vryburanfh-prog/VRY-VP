@@ -1,7 +1,7 @@
 import os
 
 import pytest
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 import vault
 from vault import VaultWindow
@@ -104,3 +104,110 @@ def test_close_retry_repeats_save_and_closes_only_after_success(
     assert len(attempts) == 2
     assert not window.isVisible()
     assert window.master_password is None
+
+
+
+def _prepare_restore_dialog(monkeypatch, backup_file):
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda *_args, **_kwargs: (str(backup_file), ""),
+    )
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *_args, **_kwargs: QMessageBox.Yes,
+    )
+
+
+def test_restore_backup_does_not_replace_vault_when_pre_restore_backup_fails(
+    window_with_test_storage, tmp_path, monkeypatch
+):
+    window = window_with_test_storage
+    active_file = vault.VAULT_FILE
+    active_file.write_bytes(b"current encrypted vault")
+    backup_file = tmp_path / "selected-backup.pvlt"
+    backup_file.write_bytes(b"selected encrypted backup")
+    original_payload = window.payload
+    original_salt = window.salt
+    restored_payload = {"totp_secret": "B" * 32, "entries": [{"title": "restored"}]}
+    _prepare_restore_dialog(monkeypatch, backup_file)
+    monkeypatch.setattr(
+        vault,
+        "decrypt_payload",
+        lambda *_args: (restored_payload, b"fedcba9876543210", 3),
+    )
+    errors = []
+    monkeypatch.setattr(
+        vault,
+        "error",
+        lambda _parent, title, message: errors.append((title, message)),
+    )
+
+    def fail_backup():
+        raise OSError("simulated pre-restore backup failure")
+
+    monkeypatch.setattr(vault, "create_encrypted_backup", fail_backup)
+    writes = []
+    original_atomic_write = vault.atomic_write
+
+    def track_write(path, data):
+        writes.append((path, data))
+        return original_atomic_write(path, data)
+
+    monkeypatch.setattr(vault, "atomic_write", track_write)
+
+    window.restore_backup()
+
+    assert active_file.read_bytes() == b"current encrypted vault"
+    assert window.payload is original_payload
+    assert window.salt == original_salt
+    assert writes == []
+    assert errors and errors[0][0] == "Restore failed"
+
+
+def test_restore_backup_write_failure_preserves_current_vault_and_session(
+    window_with_test_storage, tmp_path, monkeypatch
+):
+    window = window_with_test_storage
+    active_file = vault.VAULT_FILE
+    current_blob = b"current encrypted vault"
+    backup_blob = b"selected encrypted backup"
+    active_file.write_bytes(current_blob)
+    backup_file = tmp_path / "selected-backup.pvlt"
+    backup_file.write_bytes(backup_blob)
+    backup_target = tmp_path / "Backups" / "pre-restore.pvlt"
+    backup_target.parent.mkdir()
+    backup_target.write_bytes(current_blob)
+    original_payload = window.payload
+    original_salt = window.salt
+    restored_payload = {"totp_secret": "B" * 32, "entries": [{"title": "restored"}]}
+    _prepare_restore_dialog(monkeypatch, backup_file)
+    monkeypatch.setattr(
+        vault,
+        "decrypt_payload",
+        lambda *_args: (restored_payload, b"fedcba9876543210", 3),
+    )
+    monkeypatch.setattr(vault, "create_encrypted_backup", lambda: backup_target)
+    errors = []
+    monkeypatch.setattr(
+        vault,
+        "error",
+        lambda _parent, title, message: errors.append((title, message)),
+    )
+    original_atomic_write = vault.atomic_write
+
+    def fail_restore_write(path, data):
+        if path == active_file and data == backup_blob:
+            raise OSError("simulated restore replacement failure")
+        return original_atomic_write(path, data)
+
+    monkeypatch.setattr(vault, "atomic_write", fail_restore_write)
+
+    window.restore_backup()
+
+    assert active_file.read_bytes() == current_blob
+    assert backup_target.read_bytes() == current_blob
+    assert window.payload is original_payload
+    assert window.salt == original_salt
+    assert errors and errors[0][0] == "Restore failed"
