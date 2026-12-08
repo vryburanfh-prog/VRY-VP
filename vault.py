@@ -463,7 +463,8 @@ class VaultWindow(QMainWindow):
             ("Copy password", lambda: self.copy_selected("password")),
             ("Generate password", self.generate_password),
             ("Backup now", self.backup_now),
-            ("Restore backup", self.restore_backup)
+            ("Restore backup", self.restore_backup),
+            ("Regenerate recovery key", self.regenerate_recovery_key)
         ]:
             b = QPushButton(label)
             b.clicked.connect(callback)
@@ -569,6 +570,21 @@ class VaultWindow(QMainWindow):
         QApplication.clipboard().setText(self.clipboard_value)
         self.clip_timer.start(30000)
         QMessageBox.information(self, "Copied", "Copied to clipboard. It will clear in 30 seconds.")
+
+    def regenerate_recovery_key(self):
+        answer = QMessageBox.question(
+            self, "Regenerate recovery key",
+            "This creates a new recovery key and invalidates any previously saved recovery key. "
+            "You must store the new key separately. Continue?"
+        )
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            envelope, recovery_key = create_recovery_envelope(self.master_password)
+            atomic_write(RECOVERY_FILE, envelope)
+            RecoveryKeyDialog(recovery_key).exec()
+        except Exception as exc:
+            error(self, "Recovery key update failed", str(exc))
 
     def backup_now(self):
         try:
