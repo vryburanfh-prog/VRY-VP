@@ -231,10 +231,14 @@ class RecoveryDialog(QDialog):
         self.setWindowTitle("Recover Personal Vault")
         self.setMinimumWidth(480)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(
+        notice = QLabel(
             "Enter the offline recovery key and choose a new master password. "
-            "Your authenticator app is still required for normal sign-in."
-        ))
+            "Your authenticator app is still required for normal sign-in. "
+            "Backups made before this reset remain encrypted with the previous password; "
+            "a fresh backup will be created under the replacement password."
+        )
+        notice.setWordWrap(True)
+        layout.addWidget(notice)
         form = QFormLayout()
         self.recovery_key = QLineEdit()
         self.recovery_key.setPlaceholderText("Paste your offline recovery key")
