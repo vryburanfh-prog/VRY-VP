@@ -217,3 +217,15 @@ This checkpoint predates the process-lock commits and the latest added boundary 
 - PVLT2 compatibility is covered by a constructed legacy-format fixture; a real anonymized v0.4 vault fixture should be tested before release.
 - Atomic-write tests cover fsync and replace failures, but do not simulate physical power loss, filesystem corruption, or every Windows file-sharing/permission behavior.
 - No independent cryptographic review or penetration test has been performed.
+
+
+### Latest verified CI checkpoint — 2026-12-08
+
+At commit `358084457761bff5d28e9a8ae656f0ec8d6f4b8d`, workflow run `47962244740` completed successfully:
+- Python compilation: passed.
+- pytest: **30 passed**.
+- Ruff: passed.
+- Bandit: passed.
+- pip-audit: passed.
+
+This run includes the extracted cryptographic module and the atomic-storage module/tests. It predates only the documentation update in this section; the subsequent clipboard changes have their own workflow runs and must be checked separately before calling them verified.
