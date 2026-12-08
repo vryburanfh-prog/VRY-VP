@@ -19,6 +19,7 @@ from PySide6.QtCore import Qt, QTimer, QEvent
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from argon2.low_level import hash_secret_raw, Type
 import pyotp
+from filelock import FileLock, Timeout
 from vault_state import MAX_VAULT_PAYLOAD_BYTES, validate_vault_payload, vault_setup_state
 
 # Portable paths: data lives beside the EXE or source script.
@@ -543,6 +544,19 @@ def main():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+
+    # Hold an exclusive lock for the entire session to prevent stale concurrent writes.
+    process_lock = FileLock(str(DATA_DIR / ".vault.lock"), timeout=0)
+    try:
+        process_lock.acquire()
+    except Timeout:
+        error(
+            None,
+            "Vault already open",
+            "Another Personal Vault instance is already using this data folder. "
+            "Close that instance before opening the vault again."
+        )
+        return
 
     setup_state = vault_setup_state(CONFIG_FILE.exists(), VAULT_FILE.exists())
     if setup_state == "incomplete":
