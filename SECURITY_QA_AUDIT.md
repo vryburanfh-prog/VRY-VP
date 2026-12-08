@@ -1,0 +1,166 @@
+# Personal Vault — Security & QA Baseline Audit
+
+**Repository:** `vryburanfh-prog/VRY-VP`  
+**Baseline branch:** `main`  
+**Baseline commit:** `4428a774d8d9251af5b7fabf2a6c41162913d9c7`  
+**Audit branch:** `security/phase-1-hardening-baseline`  
+**Reviewed:** 2026-12-08  
+**Scope:** Static review of `vault.py`, `requirements.txt`, and `README.txt`.
+
+> This is a source review and remediation register, not a completed penetration test, independent cryptographic audit, or executed QA certification. No test suite was present in the repository tree at the reviewed baseline, and no application tests have yet been executed.
+
+## 1. Baseline inventory
+
+The repository currently contains:
+- `vault.py` — combined PySide6 UI, authentication, encryption, storage, backup, and recovery implementation.
+- `requirements.txt` — four direct dependencies with minimum-version constraints.
+- `README.txt` — v0.4 feature, upgrade, backup, and limitation notes.
+- `PersonalVault.ico` — application icon.
+
+No automated test files, CI workflow, dependency lock file, or `.gitignore` were present in the inspected main-branch tree. The repository is public. The only listed branch at baseline was `main`, and it was not protected. There were no open pull requests at the time of review.
+
+## 2. Findings and required remediation
+
+### PV-SEC-001 — TOTP is not an independent factor for offline vault protection
+**Severity:** High  
+**Evidence:** The TOTP secret is stored in `payload["totp_secret"]`; login first decrypts the vault using the master password and then verifies the TOTP secret from that decrypted payload. README already documents that TOTP does not independently encrypt the vault or prevent offline master-password guessing.  
+**Impact:** An attacker who obtains the vault and successfully guesses/cracks the master password can also recover the TOTP seed.  
+**Action:** Define the threat model and choose an explicit design: (a) honest single-factor encrypted vault with TOTP as an online/local UI gate, accurately described; or (b) independently protected second-factor/key-unwrapping design with recovery codes and tested portability. Do not market the current design as independent MFA protecting data at rest.  
+**Acceptance:** Security design documented; tests cover missing, invalid, expired, replayed, and recovery cases; UI and README accurately state the assurance.
+
+### PV-SEC-002 — Incomplete-file setup path can overwrite surviving vault/configuration
+**Severity:** Critical (potential data loss)  
+**Evidence:** Startup enters setup when either `CONFIG_FILE` or `VAULT_FILE` is absent. Setup then writes both files unconditionally.  
+**Impact:** If one file is missing while the other still contains a valid existing vault/configuration, the setup flow can replace the surviving file and strand or destroy access to existing data.  
+**Action:** Distinguish first-time setup (both absent) from inconsistent state (exactly one absent). In inconsistent state, fail closed and offer recovery/restore; never silently initialize over existing data. Add explicit confirmation and preserve a pre-change copy.  
+**Acceptance:** Tests prove all four file-existence combinations; when exactly one file exists, neither existing file is overwritten and recovery instructions are shown.
+
+### PV-SEC-003 — Save failure is silently ignored during close
+**Severity:** High  
+**Evidence:** `VaultWindow.closeEvent()` catches every exception from `self.save()` and discards it, then closes the window.  
+**Impact:** User can believe changes were saved when the disk write or backup step failed.  
+**Action:** Make close/lock save transactional and visible. If save fails, keep the vault open and let the user retry or explicitly exit without saving. Do not silently suppress the error.  
+**Acceptance:** Fault-injection tests for backup failure, disk-full/write failure, permission denial, and replace failure verify the window does not report a successful save or close silently.
+
+### PV-SEC-004 — Authentication throttling state is locally editable and reset on read errors
+**Severity:** High  
+**Evidence:** `read_attempt_state()` returns zero failures for any read/parse/conversion exception. State is stored in a plaintext JSON file beside the vault.  
+**Impact:** A local attacker can delete or corrupt the state file to reset delays. This does not stop offline password guessing against a copied vault.  
+**Action:** Treat local delay as a limited deterrent only. Fail safely on malformed state, validate bounds, use platform protections where appropriate, and document that copied-vault offline attacks are governed primarily by KDF cost and password entropy. Avoid claims that local lockout prevents offline attacks.  
+**Acceptance:** Malformed, truncated, missing, tampered, and out-of-range state tests; accurate threat-model documentation.
+
+### PV-SEC-005 — Multiple instances can concurrently overwrite the same vault
+**Severity:** High  
+**Evidence:** No process-level or OS-level vault lock is visible around read/modify/write operations.  
+**Impact:** Two open instances can each save a stale in-memory payload, causing silent loss of the other instance's updates.  
+**Action:** Add an exclusive per-vault process lock with clear UX when already open; consider stale-lock recovery that does not permit unsafe concurrent access.  
+**Acceptance:** Two-process integration test proves second instance cannot modify the same vault while the first holds the lock; crash/stale-lock recovery is tested.
+
+### PV-SEC-006 — Restore validation is too shallow
+**Severity:** High  
+**Evidence:** Restore validates that the decrypted root is a dict and `entries` is a list, but does not validate each entry's fields/types, required TOTP field, supported schema version, size limits, or field lengths. Login decryption also assumes expected payload fields exist.  
+**Impact:** Authenticated malformed or legacy data can cause runtime errors, inconsistent UI state, or resource exhaustion.  
+**Action:** Add explicit versioned schema validation for the complete payload and each entry; impose defensible file, entry-count, and field-size limits; reject unknown schema versions without modifying the active vault.  
+**Acceptance:** Valid/invalid schema fixtures, oversized payloads, missing fields, wrong types, unknown versions, and corrupted records are tested.
+
+### PV-SEC-007 — Idle-lock coverage may miss activity in child dialogs and other app windows
+**Severity:** Medium  
+**Evidence:** Activity is detected by overriding the main window's `event()` for mouse and key events. Child dialogs and application-wide events are not explicitly monitored.  
+**Impact:** The advertised five-minute inactivity lock may not reflect all user activity, or may lock while a user is active in a child dialog.  
+**Action:** Implement a tested application-wide activity monitor and define which events reset the timer. Ensure dialogs and clipboard operations follow the same session policy.  
+**Acceptance:** GUI tests exercise main window, child dialogs, keyboard, mouse, and idle timeout boundary conditions.
+
+### PV-SEC-008 — Clipboard timeout clears whatever happens to be in the clipboard
+**Severity:** Medium  
+**Evidence:** Timer callback unconditionally calls `QApplication.clipboard().clear()` after 30 seconds.  
+**Impact:** If the user copies different content after copying a vault secret, the timer can erase the unrelated newer clipboard content.  
+**Action:** Clear only if clipboard content still matches the exact value copied by the application; account for clipboard ownership/platform behavior.  
+**Acceptance:** Test replacing clipboard contents before timeout and verify unrelated content is not cleared.
+
+### PV-SEC-009 — Application data is stored beside the executable
+**Severity:** Medium  
+**Evidence:** `APP_HOME` is the executable directory when frozen, and `DATA_DIR` is created under it.  
+**Impact:** Locations such as Program Files may be non-writable for standard users; portable folders may have inappropriate ACLs or be on removable/shared media.  
+**Action:** Separate application binaries from user-selected portable data location. Provide a deliberate portable mode and a safer per-user data mode; document removable-media and shared-PC risks. Check permissions before setup and writes.  
+**Acceptance:** Standard-user tests in writable and non-writable directories; portable-folder relocation and removable-drive tests.
+
+### PV-SEC-010 — Secrets remain in long-lived Python/UI objects
+**Severity:** Medium  
+**Evidence:** Master password is retained as a Python string in the login dialog/window; decrypted entries and passwords remain in payload/UI dialog objects; closing sets only `self.master_password = None`.  
+**Impact:** Secret lifetime in process memory is longer than necessary. Python immutable strings and Qt buffers cannot be reliably zeroized by simply assigning None.  
+**Action:** Minimize copies and lifetime, clear UI fields and references on lock, avoid secret-bearing logs/crash reports, and document residual process-memory limitations. Consider a carefully reviewed secure-memory approach only if practical for the supported platforms.  
+**Acceptance:** Code review and tests verify UI fields are cleared and session references released on lock; documentation does not promise guaranteed memory erasure.
+
+### PV-SEC-011 — Dependencies are not reproducibly pinned or scanned
+**Severity:** Medium  
+**Evidence:** `requirements.txt` uses open-ended minimum versions for PySide6, cryptography, argon2-cffi, and pyotp.  
+**Impact:** A future install can resolve to materially different versions, reducing reproducibility and potentially introducing incompatible or vulnerable dependencies.  
+**Action:** Establish tested version constraints/lock file with hashes where practical; add pip-audit and build/test CI. Update dependencies through reviewed changes.  
+**Acceptance:** Reproducible clean-environment install; CI dependency audit; documented update process.
+
+### PV-SEC-012 — No automated test/CI safety net is present in baseline
+**Severity:** High (release assurance gap)  
+**Evidence:** Inspected repository tree contains no tests or GitHub Actions workflows.  
+**Impact:** Regressions in encryption, restore, migration, authentication, and GUI workflows are not automatically detected.  
+**Action:** Add pytest suite, cryptographic/storage unit tests, fault-injection tests, Qt GUI tests, static analysis, dependency audit, and Windows packaging smoke test.  
+**Acceptance:** Required checks run on pull requests and pass before release.
+
+### PV-SEC-013 — Public repository and source-disclosure hygiene
+**Severity:** Medium (review required)  
+**Evidence:** Repository visibility is public. No `.gitignore` was present in the baseline tree.  
+**Impact:** Future accidental commits of vault data, backups, local configuration, build artifacts, virtual environments, or secrets could expose sensitive information. Public source itself is not automatically a vulnerability, but accidental data publication is.  
+**Action:** Add strict ignore rules for `Vault Data/`, `*.pvlt`, backup files, local configs, virtual environments, build/dist output, and secret files. Scan current and historical Git content for accidental sensitive material before any visibility decision.  
+**Acceptance:** Ignore-rule tests/manual verification and repository history scan; no actual vault data or secrets committed.
+
+## 3. QA test matrix
+
+Required suites:
+1. **Cryptography:** PVLT2/PVLT3 round trips, wrong password, tampered ciphertext/AAD, malformed headers, nonce/salt lengths, corrupted/truncated blobs.
+2. **Initialization/migration:** both files absent, vault only, config only, both present, PVLT2 migration success/failure, interrupted migration.
+3. **Storage:** atomic-write failures, disk full, permissions, interrupted writes, concurrent processes, stale locks.
+4. **Authentication:** correct/incorrect factors, TOTP expiry/window, replay, lockout state corruption, reset/tamper, recovery.
+5. **Data model:** valid and invalid payloads, invalid entries, unexpected types, oversized fields/files, schema migration.
+6. **Backup/restore:** automatic/manual backups, retention, same-vault restore, wrong-vault restore, tampering, corrupt backups, restore interrupted at each stage.
+7. **GUI/session:** add/edit/delete/search/sort, idle lock, child-dialog activity, clipboard replacement, close after save failure.
+8. **Packaging:** clean Windows 10/11 standard-user machine, no Python installed, writable/non-writable folder, USB relocation, antivirus false-positive review, SHA-256 verification.
+
+## 4. Proposed CI and tooling (free/open-source)
+
+- pytest — unit/integration tests.
+- pytest-qt — Qt GUI tests.
+- Hypothesis — property-based testing.
+- Ruff — linting and formatting checks.
+- Bandit — Python static security checks.
+- pip-audit — dependency vulnerability audit.
+- PyInstaller — Windows packaging.
+- GitHub Actions — automated checks.
+
+CI must never upload vault data, test credentials, TOTP seeds, or real user backups. Use synthetic test fixtures only.
+
+## 5. Release gates
+
+- No unresolved Critical findings.
+- No unresolved High findings affecting confidentiality, integrity, or data loss.
+- Cryptographic compatibility and migration tests pass.
+- Backup/restore and fault-injection tests pass.
+- No silent data-loss path.
+- Clean Windows installation and portable-folder tests pass.
+- Dependency audit and static analysis reviewed.
+- Release artifact hash and recovery instructions published.
+
+## 6. Execution order
+
+1. PV-SEC-002 — prevent accidental overwrite during incomplete setup.
+2. PV-SEC-003 — prevent silent save loss.
+3. PV-SEC-006 — enforce complete schema validation.
+4. PV-SEC-005 — prevent concurrent writers.
+5. PV-SEC-001 — finalize honest MFA/key-protection threat model.
+6. PV-SEC-004, 007, 008, 009, 010 — session and platform hardening.
+7. PV-SEC-011, 012, 013 — dependency, CI, and repository hygiene.
+8. Run full QA matrix and only then proceed to UI modernization and packaging.
+
+## 7. Baseline conclusion
+
+The current v0.4 implementation has useful foundations (AES-GCM authenticated encryption, Argon2id, atomic replacement, encrypted backups, and explicit security limitations in README). However, the incomplete-setup overwrite path and silent save failure need immediate correction. Independent MFA claims, concurrency control, full schema validation, and automated tests must be addressed before a production release.
+
+**Status:** Baseline review recorded. No application source code has been modified by this audit document. No tests have been executed or passed as part of this review.
