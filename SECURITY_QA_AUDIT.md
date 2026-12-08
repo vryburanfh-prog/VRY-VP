@@ -265,3 +265,26 @@ The following changes have been added to the isolated hardening branch. Their ne
 - The decryptor independently rejects encrypted input above the supported file-size ceiling before deriving a key.
 - Added tests for pre-read rejection, exact-limit reads, invalid limits, and oversized encrypted input being rejected before Argon2id key derivation.
 - These additions are awaiting the latest GitHub Actions run. They do not replace Windows-specific file-system testing.
+
+
+## 11. Verified expanded QA checkpoint — 2026-12-08
+
+At commit `8c6528e6bde4ea93120fb9c177acb4d5bd890bf0`, GitHub Actions run `47963755996` completed successfully:
+
+- Python compilation: passed.
+- pytest: **61 passed** (including offscreen Qt tests for clipboard handling at session close).
+- Ruff: passed.
+- Bandit: passed.
+- pip-audit: passed; no known dependency vulnerabilities were reported.
+
+This checkpoint includes the backup-retention helper/tests, Argon2id parameter tests, bounded vault/backup file reads, and session-close clipboard tests. The subsequent Bandit-suppression comment cleanup and this audit-document update are documentation/false-positive hygiene changes; their own latest CI run must still be checked.
+
+### Remaining release blockers and external validation
+
+1. **PV-SEC-001:** TOTP is not an independent second factor against offline vault cracking because its secret remains inside the encrypted payload. README correctly discloses this. A redesigned factor model requires a deliberate compatibility/recovery plan.
+2. **PV-SEC-009:** data remains stored beside the executable. A deliberate portable/per-user data-location model, permission checks, and Windows standard-user testing are still required.
+3. **PV-SEC-010:** Python/Qt cannot guarantee memory zeroization. Secret lifetime reduction is partial; a realistic limitation statement remains mandatory.
+4. **PV-SEC-013:** the working tree has ignore rules, but a complete Git history scan for accidentally committed credentials or vault data has not been completed.
+5. Full Qt restore workflow fault-injection, real anonymized legacy-v0.4 fixture verification, KDF performance testing, Windows 10/11 clean-machine testing, and PyInstaller artifact smoke tests remain outstanding.
+
+**Release status:** not ready for production distribution. The passing Linux CI suite is a meaningful automated baseline, not a substitute for Windows platform QA, independent cryptographic review, or testing with a real legacy fixture.
