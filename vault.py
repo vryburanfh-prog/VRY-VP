@@ -20,6 +20,7 @@ import pyotp
 from filelock import FileLock, Timeout
 from vault_state import vault_setup_state
 from vault_crypto import decrypt_payload, encrypt_payload
+from vault_storage import atomic_write
 
 # Portable paths: data lives beside the EXE or source script.
 if getattr(sys, "frozen", False):
@@ -50,19 +51,6 @@ def write_attempt_state(failures: int, locked_until: float = 0):
         indent=2
     ).encode("utf-8"))
 
-
-def atomic_write(path: Path, data: bytes):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp = tempfile.mkstemp(prefix="pv_", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(temp, path)
-    finally:
-        if os.path.exists(temp):
-            os.remove(temp)
 
 def password_strength(password: str) -> tuple[str, int]:
     if not password:
