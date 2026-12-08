@@ -1,4 +1,4 @@
-import os, sys, json, base64, secrets, string, tempfile, time, re
+import os, sys, json, secrets, string, tempfile, time, re
 from pathlib import Path
 from datetime import datetime
 
@@ -123,7 +123,7 @@ def password_strength(password: str) -> tuple[str, int]:
 def duplicate_password_count(entries: list) -> int:
     seen = set()
     duplicates = set()
-    for index, entry in enumerate(entries):
+    for entry in entries:
         password = entry.get("password", "")
         if not password:
             continue
@@ -187,7 +187,6 @@ class SetupDialog(QDialog):
             error(self, "Mismatch", "The master passwords do not match.")
             return
         secret = pyotp.random_base32()
-        uri = pyotp.TOTP(secret).provisioning_uri(name=u, issuer_name="Personal Vault")
         self.result_data = (u, p, secret, uri)
         self.accept()
 
@@ -477,7 +476,7 @@ class VaultWindow(QMainWindow):
             return
         try:
             backup_blob = Path(filename).read_bytes()
-            restored_payload, restored_salt, restored_version = decrypt_payload(
+            restored_payload, restored_salt, _ = decrypt_payload(
                 backup_blob, self.master_password
             )
             if not isinstance(restored_payload, dict) or not isinstance(restored_payload.get("entries", []), list):
