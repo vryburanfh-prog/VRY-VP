@@ -64,28 +64,29 @@ Implement two deliberate modes:
 
 ## Phase 2 — Windows build and packaging pipeline
 
-**Status: in progress — Windows onedir build workflow added; artifact validation pending**
+**Status: in progress — Windows onedir and single-file build jobs added; single-file artifact validation pending**
 
 - Add a dedicated Windows GitHub Actions workflow using a supported Windows runner and a pinned Python version.
 - Install the exact tested application dependencies.
 - Run pytest, Ruff, Bandit, and pip-audit on Windows.
-- Build with PyInstaller in **onedir** mode first. The package should contain the EXE, Qt runtime/plugins, and required libraries.
+- Keep the tested PyInstaller **onedir** package as a diagnostic fallback, and add a **onefile** build for the requested one-EXE distribution. The onefile EXE embeds the runtime, Qt plugins, application resources, and portable marker.
 - Include the application icon, product name, version metadata, and a concise legal/readme file.
-- Produce a ZIP artifact containing the complete package. Keep vault data out of the build artifact.
-- Generate a SHA-256 checksum manifest for the ZIP.
+- Produce a folder ZIP fallback and a separate single-file EXE artifact. The onefile artifact may include a checksum manifest alongside the EXE in the CI artifact container, but the user-facing application itself is one EXE. Keep vault data out of both builds.
+- Generate SHA-256 checksum manifests for both deliverables.
 - Do not embed test passwords, TOTP secrets, sample user vaults, or production data in the artifact.
 
-**Exit gate:** successful repeatable Windows build; package contains no user data; build artifact checksum is generated and independently verifiable.
+**Exit gate:** successful repeatable Windows builds; the onefile deliverable contains exactly one application EXE, neither artifact contains user data, and checksums are generated and independently verifiable.
 
 
 ### Initial packaging pipeline implementation
 
 - Added `requirements-build.txt` with PyInstaller pinned to 6.22.3.
 - Added a Windows packaging job that waits for native Windows QA.
-- The job builds a PyInstaller `onedir` application, includes the README, and creates the explicit `portable.flag`.
+- The existing job builds a PyInstaller `onedir` application, includes the README, and creates the explicit `portable.flag`.
+- A second Windows job now builds a PyInstaller `onefile` executable. It embeds `portable.flag` and README resources inside the EXE; `vault.py` detects the embedded marker and stores the encrypted vault in a separate `Vault Data` folder beside the EXE.
 - It checks that no user `Vault Data` directory is embedded in the build.
 - It starts the packaged executable for a startup smoke-test window.
-- It creates a ZIP and SHA-256 manifest, then uploads both as a 30-day GitHub Actions artifact.
+- The onedir job creates a ZIP and SHA-256 manifest. The onefile job checks that its output directory contains only `PersonalVault.exe`, starts the EXE, verifies the separate portable data folder is selected, cleans test data, and generates an EXE checksum. Both are uploaded as 30-day GitHub Actions artifacts.
 - This is a build pipeline, not yet a verified downloadable release. The first successful Windows artifact and its smoke-test result must be inspected before distribution.
 
 ## Phase 3 — Clean-machine and portability QA
