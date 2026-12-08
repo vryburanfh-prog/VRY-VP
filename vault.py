@@ -506,19 +506,53 @@ class VaultWindow(QMainWindow):
         QMessageBox.information(self, "Generated", "A 24-character password was copied. Clipboard clears in 30 seconds.")
 
     def closeEvent(self, event):
-        try:
-            self.save()
-        except Exception:
-            pass
+        while True:
+            try:
+                self.save()
+                break
+            except Exception as exc:
+                choice = QMessageBox.critical(
+                    self,
+                    "Vault save failed",
+                    "The latest vault changes could not be saved. The vault will remain open.\n\n"
+                    + str(exc)
+                    + "\n\nResolve the storage or backup problem, then try closing again.",
+                    QMessageBox.Retry | QMessageBox.Cancel,
+                    QMessageBox.Retry
+                )
+                if choice == QMessageBox.Retry:
+                    continue
+                event.ignore()
+                return
         self.master_password = None
         super().closeEvent(event)
+
+def vault_setup_state(config_exists: bool, vault_exists: bool) -> str:
+    """Return 'new', 'existing', or 'incomplete' without modifying either file."""
+    if not config_exists and not vault_exists:
+        return "new"
+    if config_exists and vault_exists:
+        return "existing"
+    return "incomplete"
+
 
 def main():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
 
-    if not CONFIG_FILE.exists() or not VAULT_FILE.exists():
+    setup_state = vault_setup_state(CONFIG_FILE.exists(), VAULT_FILE.exists())
+    if setup_state == "incomplete":
+        error(
+            None,
+            "Vault recovery required",
+            "The vault data is incomplete: either the configuration file or encrypted vault file is missing. "
+            "For safety, Personal Vault will not initialize a new vault or overwrite the remaining file. "
+            "Restore the missing file from a trusted backup or recover the original Vault Data folder."
+        )
+        return
+
+    if setup_state == "new":
         setup = SetupDialog()
         if not setup.exec() or not setup.result_data:
             return
