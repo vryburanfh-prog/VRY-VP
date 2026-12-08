@@ -5,6 +5,7 @@ decisions can be tested without starting the desktop application.
 """
 
 import json
+import math
 import re
 
 
@@ -74,3 +75,21 @@ def validate_vault_payload(payload: object) -> dict:
 def clipboard_matches_expected(current_text: str, expected_text: str | None) -> bool:
     """Return whether the clipboard still contains the value copied by the vault."""
     return expected_text is not None and current_text == expected_text
+
+
+def validate_attempt_state(state: object, now: float) -> dict:
+    """Validate local throttling state; malformed persisted data fails closed."""
+    if not isinstance(state, dict):
+        raise ValueError("Authentication attempt state must be an object.")
+    failures = state.get("failures")
+    locked_until = state.get("locked_until")
+    if isinstance(failures, bool) or not isinstance(failures, int) or not 0 <= failures <= 1_000_000:
+        raise ValueError("Authentication failure count is invalid.")
+    if isinstance(locked_until, bool) or not isinstance(locked_until, (int, float)):
+        raise ValueError("Authentication lock timestamp is invalid.")
+    if not math.isfinite(locked_until) or locked_until < 0:
+        raise ValueError("Authentication lock timestamp is invalid.")
+    return {
+        "failures": failures,
+        "locked_until": min(float(locked_until), now + 900),
+    }
