@@ -29,9 +29,16 @@ def fixed_recovery_kdf(monkeypatch):
     fast_kdf(monkeypatch)
 
 
-def test_wrong_recovery_key_fails_authenticated_decryption(fixed_recovery_kdf):
+def test_wrong_recovery_key_fails_authenticated_decryption(monkeypatch):
+    def deterministic_kdf(recovery_key, salt):
+        return hashlib.sha256(recovery_key.encode("ascii") + salt).digest()
+
+    monkeypatch.setattr(vault_recovery, "_derive_recovery_key", deterministic_kdf)
     envelope, recovery_key = vault_recovery.create_recovery_envelope("a long master password")
 
+    assert deterministic_kdf(recovery_key, envelope[5:21]) != deterministic_kdf(
+        recovery_key + "wrong", envelope[5:21]
+    )
     with pytest.raises(InvalidTag):
         vault_recovery.recover_master_password(envelope, recovery_key + "wrong")
 
@@ -57,7 +64,7 @@ def test_recovery_rejects_invalid_or_oversized_envelope(fixed_recovery_kdf, monk
 
     monkeypatch.setattr(vault_recovery, "MAX_RECOVERY_BLOB_BYTES", 40)
     with pytest.raises(ValueError, match="size limit"):
-        vault_recovery.recover_master_password(b"PVRK1" + b"x" * 40, "R" * 45)
+        vault_recovery.recover_master_password(b"PVRK1" + b"x" * 46, "R" * 45)
 
 
 def test_recovery_rejects_wrong_magic():
