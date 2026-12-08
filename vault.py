@@ -19,7 +19,7 @@ import pyotp
 from filelock import FileLock, Timeout
 from vault_state import clipboard_matches_expected, validate_attempt_state, vault_setup_state
 from vault_crypto import MAX_VAULT_FILE_BYTES, decrypt_payload, encrypt_payload
-from vault_paths import resolve_data_directory
+from vault_paths import has_portable_marker, resolve_data_directory
 from vault_storage import (
     atomic_write,
     create_encrypted_backup as create_backup_file,
@@ -36,7 +36,10 @@ else:
 DATA_DIR = resolve_data_directory(
     APP_HOME,
     is_frozen=bool(getattr(sys, "frozen", False)),
-    portable_marker_exists=(APP_HOME / "portable.flag").is_file(),
+    portable_marker_exists=has_portable_marker(
+        APP_HOME,
+        Path(getattr(sys, "_MEIPASS")) if getattr(sys, "_MEIPASS", None) else None,
+    ),
     legacy_data_exists=(APP_HOME / "Vault Data").is_dir(),
     local_appdata=os.environ.get("LOCALAPPDATA"),
 )
