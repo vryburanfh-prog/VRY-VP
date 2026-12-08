@@ -19,6 +19,7 @@
 
 - Close remaining High/Critical findings or explicitly accept documented limitations.
 - Complete save/close, backup/restore, lock contention, and interrupted-write fault tests.
+- Implement and test offline master-password recovery with a separately stored high-entropy recovery key; verify recovery-key rotation and vault preservation.
 - Test a real anonymized v0.4 PVLT2/PVLT3 vault fixture without changing the original.
 - Validate the TOTP assurance model and avoid claiming independent MFA while the TOTP secret is stored inside the encrypted payload.
 - Complete a Git-history scan for accidentally committed vault files, credentials, or secrets.
@@ -102,6 +103,14 @@ GitHub Actions run [47969360612](https://github.com/vryburanfh-prog/VRY-VP/actio
 - GitHub artifact: `PersonalVault-Windows-x64-SingleFile` (artifact ID `16127208731`), available until 2027-01-07.
 
 This verifies CI build, startup, and basic portable-data-folder selection only. It does **not** verify first-run vault creation, real authentication, CRUD operations, backup/restore, clean-machine behavior, Windows 10/11 compatibility, or relocation to another PC. Phase 3 remains mandatory before production distribution.
+
+### Offline recovery implementation checkpoint — 2026-12-08
+
+- Added `vault_recovery.py`, which generates a random 256-bit recovery key and an authenticated AES-GCM envelope protecting the current master password. The envelope uses a separate Argon2id-derived key and a dedicated AAD domain.
+- Added login-screen recovery entry, password replacement, vault re-encryption, recovery-envelope rotation, and one-time recovery-key display/acknowledgement.
+- Added regression tests for envelope round-trip, wrong keys, tampering, malformed/oversized input, and invalid password input.
+- Added recovery instructions to the README and excluded `vault.recovery` from Git tracking.
+- Automated CI is still running against the integrated UI. This feature is not release-cleared until the complete Windows/Linux QA passes and the actual GUI recovery journey is manually exercised. The recovery key must be stored separately; losing both credentials remains unrecoverable.
 
 ## Phase 3 — Clean-machine and portability QA
 
