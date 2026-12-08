@@ -114,6 +114,44 @@ def test_save_replaces_vault_only_after_verified_before_image(
     assert active_file.read_bytes() == b"test encrypted vault"
 
 
+def test_payload_change_restores_before_image_when_save_fails(
+    window_with_test_storage, monkeypatch
+):
+    window = window_with_test_storage
+    original_payload = {
+        "totp_secret": "A" * 32,
+        "entries": [{"title": "Original", "password": "secret"}],
+    }
+    window.payload = {
+        "totp_secret": "A" * 32,
+        "entries": [{"title": "Unsaved mutation", "password": "changed"}],
+    }
+    errors = []
+    monkeypatch.setattr(window, "save", lambda: (_ for _ in ()).throw(OSError("disk full")))
+    monkeypatch.setattr(vault, "error", lambda _p, title, message: errors.append((title, message)))
+
+    assert not window.save_payload_change(original_payload)
+
+    assert window.payload == original_payload
+    assert errors and errors[0][0] == "Save failed"
+    assert "previous in-memory vault data has been restored" in errors[0][1]
+
+
+def test_payload_change_keeps_new_data_after_successful_save(
+    window_with_test_storage, monkeypatch
+):
+    window = window_with_test_storage
+    saved = []
+    monkeypatch.setattr(window, "save", lambda: saved.append(True))
+    new_payload = {"totp_secret": "A" * 32, "entries": [{"title": "New"}]}
+    window.payload = new_payload
+
+    assert window.save_payload_change({"totp_secret": "A" * 32, "entries": []})
+
+    assert window.payload is new_payload
+    assert saved == [True]
+
+
 def test_session_close_clears_vault_secret_from_clipboard(window_with_test_storage, qt_app):
     window = window_with_test_storage
     clipboard = QApplication.clipboard()
