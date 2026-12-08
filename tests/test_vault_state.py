@@ -94,3 +94,42 @@ def test_clipboard_is_cleared_only_when_value_is_unchanged(current, expected, sh
     from vault_state import clipboard_matches_expected
 
     assert clipboard_matches_expected(current, expected) is should_clear
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        None,
+        [],
+        {"failures": True, "locked_until": 0},
+        {"failures": -1, "locked_until": 0},
+        {"failures": 1.5, "locked_until": 0},
+        {"failures": 1, "locked_until": float("nan")},
+        {"failures": 1, "locked_until": -1},
+        {"failures": 1, "locked_until": "tomorrow"},
+    ],
+)
+def test_attempt_state_rejects_malformed_values(state):
+    from vault_state import validate_attempt_state
+
+    with pytest.raises(ValueError):
+        validate_attempt_state(state, 1_000_000)
+
+
+def test_attempt_state_clamps_excessive_future_lockout():
+    from vault_state import validate_attempt_state
+
+    result = validate_attempt_state(
+        {"failures": 3, "locked_until": 9_999_999_999},
+        1_000_000,
+    )
+    assert result == {"failures": 3, "locked_until": 1_000_900}
+
+
+def test_attempt_state_accepts_valid_state():
+    from vault_state import validate_attempt_state
+
+    assert validate_attempt_state(
+        {"failures": 2, "locked_until": 1_000_010},
+        1_000_000,
+    ) == {"failures": 2, "locked_until": 1_000_010.0}
