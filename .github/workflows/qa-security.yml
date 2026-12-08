@@ -1,0 +1,52 @@
+name: QA and Security Baseline
+
+on:
+  push:
+    branches:
+      - main
+      - security/phase-1-hardening-baseline
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  python-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install application and QA dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Compile Python sources
+        run: python -m compileall -q vault.py vault_state.py tests
+
+      - name: Run unit tests
+        run: python -m pytest -q
+
+      - name: Run Ruff
+        run: python -m ruff check vault.py vault_state.py tests
+
+      - name: Run Bandit
+        run: python -m bandit -q -r vault.py vault_state.py
+
+      - name: Audit installed dependencies
+        run: python -m pip_audit
