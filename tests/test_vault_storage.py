@@ -111,3 +111,81 @@ def test_bounded_read_rejects_invalid_limit(tmp_path, limit):
 
     with pytest.raises(ValueError, match="non-negative integer"):
         vault_storage.read_bounded_file(target, limit)
+
+
+
+def test_recovery_pair_transaction_commits_both_files(tmp_path):
+    vault = tmp_path / "vault.pvlt"
+    recovery = tmp_path / "vault.recovery"
+    journal = tmp_path / "vault.recovery.transaction"
+    vault.write_bytes(b"old encrypted vault")
+    recovery.write_bytes(b"old encrypted envelope")
+
+    vault_storage.replace_recovery_pair(
+        vault, recovery, journal, b"new encrypted vault", b"new encrypted envelope"
+    )
+
+    assert vault.read_bytes() == b"new encrypted vault"
+    assert recovery.read_bytes() == b"new encrypted envelope"
+    assert not journal.exists()
+
+
+def test_recovery_pair_transaction_rolls_back_when_second_write_fails(tmp_path, monkeypatch):
+    vault = tmp_path / "vault.pvlt"
+    recovery = tmp_path / "vault.recovery"
+    journal = tmp_path / "vault.recovery.transaction"
+    old_vault, old_recovery = b"old vault", b"old envelope"
+    new_vault, new_recovery = b"new vault", b"new envelope"
+    vault.write_bytes(old_vault)
+    recovery.write_bytes(old_recovery)
+    original_atomic_write = vault_storage.atomic_write
+    failed = False
+
+    def fail_new_recovery_once(path, data):
+        nonlocal failed
+        if path == recovery and data == new_recovery and not failed:
+            failed = True
+            raise OSError("simulated second-file write failure")
+        return original_atomic_write(path, data)
+
+    monkeypatch.setattr(vault_storage, "atomic_write", fail_new_recovery_once)
+
+    with pytest.raises(OSError, match="second-file write failure"):
+        vault_storage.replace_recovery_pair(
+            vault, recovery, journal, new_vault, new_recovery
+        )
+
+    assert vault.read_bytes() == old_vault
+    assert recovery.read_bytes() == old_recovery
+    assert not journal.exists()
+
+
+def test_startup_rolls_back_interrupted_recovery_transaction(tmp_path):
+    vault = tmp_path / "vault.pvlt"
+    recovery = tmp_path / "vault.recovery"
+    journal = tmp_path / "vault.recovery.transaction"
+    old_vault, old_recovery = b"old vault", b"old envelope"
+    vault.write_bytes(b"partially updated vault")
+    recovery.write_bytes(b"old envelope")
+    journal.write_bytes(vault_storage._encode_recovery_transaction(old_vault, old_recovery))
+
+    assert vault_storage.recover_pending_recovery_transaction(vault, recovery, journal)
+    assert vault.read_bytes() == old_vault
+    assert recovery.read_bytes() == old_recovery
+    assert not journal.exists()
+
+
+def test_damaged_recovery_journal_fails_closed_and_is_preserved(tmp_path):
+    vault = tmp_path / "vault.pvlt"
+    recovery = tmp_path / "vault.recovery"
+    journal = tmp_path / "vault.recovery.transaction"
+    vault.write_bytes(b"vault")
+    recovery.write_bytes(b"envelope")
+    journal.write_bytes(b"damaged journal")
+
+    with pytest.raises(ValueError, match="journal is damaged"):
+        vault_storage.recover_pending_recovery_transaction(vault, recovery, journal)
+
+    assert journal.exists()
+    assert vault.read_bytes() == b"vault"
+    assert recovery.read_bytes() == b"envelope"
