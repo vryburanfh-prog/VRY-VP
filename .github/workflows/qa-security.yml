@@ -138,11 +138,22 @@ jobs:
           $proc.Refresh()
           if ($proc.HasExited) { throw "Packaged application exited during startup (exit code $($proc.ExitCode))" }
           Stop-Process -Id $proc.Id -Force
+          try { Wait-Process -Id $proc.Id -Timeout 10 -ErrorAction Stop } catch { }
           Write-Host "Packaged executable remained running through the startup smoke-test window."
+
+          # Startup creates an empty portable data directory and lock file.
+          # Remove these test-only artifacts before packaging; never ship test state.
+          $testData = "dist/PersonalVault/Vault Data"
+          if (Test-Path $testData) { Remove-Item -LiteralPath $testData -Recurse -Force }
+          if (Test-Path $testData) { throw "Test vault data directory was not removed" }
 
       - name: Create portable ZIP and SHA-256 manifest
         shell: pwsh
         run: |
+          $forbidden = Get-ChildItem -Path "dist/PersonalVault" -Recurse -Force | Where-Object {
+            $_.Name -in @("Vault Data", "vault.pvlt", "vault_config.json", "login_attempts.json", ".vault.lock")
+          }
+          if ($forbidden) { throw "Build contains test or user vault data: $($forbidden.FullName -join ', ')" }
           $zip = "dist/PersonalVault-Windows-x64-Portable.zip"
           Compress-Archive -Path "dist/PersonalVault" -DestinationPath $zip -CompressionLevel Optimal
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
