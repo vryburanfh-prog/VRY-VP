@@ -262,6 +262,8 @@ class RecoveryDialog(QDialog):
         row.addWidget(recover)
         layout.addLayout(row)
         self.new_recovery_key = None
+        self.post_reset_backup_created = False
+        self.post_reset_backup_error = None
 
     def recover(self):
         new_password = self.new_password.text()
@@ -298,17 +300,31 @@ class RecoveryDialog(QDialog):
                 new_blob,
                 new_envelope,
             )
-            # Ensure a fresh backup exists under the replacement password too.
-            if create_encrypted_backup() is None:
-                # The live pair is already committed; keep the pre-reset backup and
-                # report the missing post-reset backup without rolling back credentials.
-                logging.warning("Could not create the post-reset encrypted backup.")
+            # Backup creation happens after the credential pair is committed. Its
+            # failure must never be reported as a failed password reset, because the
+            # old recovery key has already been invalidated.
+            try:
+                self.post_reset_backup_created = create_encrypted_backup() is not None
+                if not self.post_reset_backup_created:
+                    self.post_reset_backup_error = "The vault file was not available for backup."
+            except Exception as backup_exc:
+                self.post_reset_backup_error = str(backup_exc)
+                logging.warning("Could not create the post-reset encrypted backup: %s", backup_exc)
 
             try:
                 write_attempt_state(0, 0)
             except OSError as exc:
                 logging.warning("Could not clear authentication delay after recovery: %s", exc)
             self.new_recovery_key = new_recovery_key
+            if not self.post_reset_backup_created:
+                QMessageBox.warning(
+                    self,
+                    "Password reset completed — backup needs attention",
+                    "Your password reset succeeded and your new recovery key is ready. "
+                    "However, a new backup under the replacement password could not be created. "
+                    "Use Backup now after unlocking the vault.\n\n"
+                    + (self.post_reset_backup_error or "Unknown backup error.")
+                )
             QMessageBox.information(
                 self, "Password reset",
                 "Your vault has been re-encrypted with the new master password. "
