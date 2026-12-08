@@ -34,6 +34,16 @@ Upgrade instructions
 Your existing vault data remains in the copied "Vault Data" folder.
 Do not delete the old folder until you have opened the new EXE and verified your accounts.
 
+
+Data location modes
+- Existing v0.4 installations with a "Vault Data" folder beside the application continue using that folder. The app does not silently move existing vault data.
+- A new frozen/EXE installation uses the current Windows user's Local AppData folder: "%LOCALAPPDATA%\\PersonalVault".
+- To force portable mode, create an empty file named "portable.flag" beside the EXE. The app will then use a "Vault Data" folder beside the EXE.
+- A portable package should include "portable.flag" in its root folder. Keep the EXE, marker, and "Vault Data" folder together when moving the package to another PC.
+- The application and vault data folder must be writable. Do not place a portable data folder in a protected or read-only location such as "Program Files".
+- The encrypted vault remains password-derived and is not tied to a specific Windows account or PC. Keep a separate encrypted backup before moving data.
+- If an existing data folder is missing either "vault_config.json" or "vault.pvlt", the app stops and requests recovery rather than initializing over the remaining file.
+
 Backup details
 - Backups are encrypted copies of the vault file.
 - The app creates a backup before saving changes and before restoring another backup.
