@@ -1,15 +1,15 @@
-PERSONAL VAULT v0.4 — WINDOWS PORTABLE PACKAGE
+PERSONAL VAULT v0.4 — WINDOWS PORTABLE APPLICATION
 
-PORTABLE WINDOWS PACKAGE
-- The downloadable Windows package is a ZIP containing a standalone folder-based application. Python does not need to be installed on the target PC.
-- Extract the entire ZIP to a normal writable folder, such as Documents\\Personal Vault or a USB drive. Do not extract under Program Files.
-- Keep PersonalVault.exe, the supporting _internal folder, portable.flag, and README.txt together.
-- Double-click PersonalVault.exe to start. The first launch will ask you to create a vault and configure an authenticator app.
-- The ZIP intentionally does not contain a vault, account records, passwords, TOTP secrets, or user backups.
-- In portable mode, the encrypted vault is created in the "Vault Data" folder beside the EXE. Move or back up that entire folder together with the app folder.
-- To move the vault to another compatible Windows PC, close the app and copy the entire portable folder. Keep a separate encrypted backup on another drive.
-- For an existing v0.4 installation, first make a separate backup. Copy the existing "Vault Data" folder into the extracted portable app folder. Do not delete the original until you have opened the copied vault and verified your accounts.
-- If the Windows security warning appears, do not bypass it blindly. Verify the package source and SHA-256 checksum first. This build is not code-signed.
+SINGLE-FILE WINDOWS BUILD (when available)
+- The single-file build is distributed as one PersonalVault.exe. Python and application runtime dependencies are bundled inside it; no _internal folder or separate portable.flag is required.
+- Place the EXE in a normal writable folder or on a writable USB drive, not under Program Files.
+- The embedded portable marker makes the application create/use a separate "Vault Data" folder beside the EXE. The data folder is separate so replacing the EXE does not replace the encrypted vault.
+- The first launch asks you to create a vault and configure an authenticator app. PyInstaller one-file applications unpack temporary runtime components into a Windows temporary directory at launch; this is normal.
+- The EXE contains no vault, account records, passwords, TOTP secrets, or user backups.
+
+FOLDER-BASED FALLBACK BUILD
+- A separate ZIP/on-directory build may be supplied for troubleshooting or compatibility. Extract the entire ZIP and keep PersonalVault.exe, the supporting _internal folder, portable.flag, and README.txt together.
+- Double-click PersonalVault.exe to start.
 
 Included features
 - AES-256-GCM encrypted vault.
@@ -38,12 +38,11 @@ The downloadable portable package is built by the repository's Windows packaging
 
 
 Data location modes
-- Existing v0.4 installations with a "Vault Data" folder beside the application continue using that folder. The app does not silently move existing vault data.
-- A new frozen/EXE installation uses the current Windows user's Local AppData folder: "%LOCALAPPDATA%\\PersonalVault".
-- To force portable mode, create an empty file named "portable.flag" beside the EXE. The app will then use a "Vault Data" folder beside the EXE.
-- A portable package should include "portable.flag" in its root folder. Keep the EXE, marker, and "Vault Data" folder together when moving the package to another PC.
+- A normal frozen/installed build without a portable marker uses the current Windows user's Local AppData folder: "%LOCALAPPDATA%\\PersonalVault".
+- The single-file portable build embeds its portable marker inside the executable and uses a "Vault Data" folder beside the EXE. No external marker file is needed.
+- The folder-based portable build uses an external "portable.flag" beside the EXE. Keep the EXE, marker, and "Vault Data" folder together when moving that package to another PC.
 - The application and vault data folder must be writable. Do not place a portable data folder in a protected or read-only location such as "Program Files".
-- The encrypted vault remains password-derived and is not tied to a specific Windows account or PC. Keep a separate encrypted backup before moving data.
+- The encrypted vault is not tied to a specific Windows account or PC. Keep a separate encrypted backup before moving data.
 - If an existing data folder is missing either "vault_config.json" or "vault.pvlt", the app stops and requests recovery rather than initializing over the remaining file.
 
 Backup details
