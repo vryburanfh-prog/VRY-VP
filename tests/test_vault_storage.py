@@ -189,3 +189,36 @@ def test_damaged_recovery_journal_fails_closed_and_is_preserved(tmp_path):
     assert journal.exists()
     assert vault.read_bytes() == b"vault"
     assert recovery.read_bytes() == b"envelope"
+
+
+
+def test_failed_immediate_rollback_keeps_journal_for_next_startup(tmp_path, monkeypatch):
+    vault = tmp_path / "vault.pvlt"
+    recovery = tmp_path / "vault.recovery"
+    journal = tmp_path / "vault.recovery.transaction"
+    old_vault, old_recovery = b"old vault", b"old envelope"
+    new_vault, new_recovery = b"new vault", b"new envelope"
+    vault.write_bytes(old_vault)
+    recovery.write_bytes(old_recovery)
+    original_atomic_write = vault_storage.atomic_write
+
+    def fail_commit_and_rollback(path, data):
+        if path == recovery and data == new_recovery:
+            raise OSError("simulated recovery write failure")
+        if path == vault and data == old_vault:
+            raise OSError("simulated rollback failure")
+        return original_atomic_write(path, data)
+
+    monkeypatch.setattr(vault_storage, "atomic_write", fail_commit_and_rollback)
+
+    with pytest.raises(OSError, match="automatic rollback could not be verified"):
+        vault_storage.replace_recovery_pair(
+            vault, recovery, journal, new_vault, new_recovery
+        )
+
+    assert journal.exists()
+    monkeypatch.setattr(vault_storage, "atomic_write", original_atomic_write)
+    assert vault_storage.recover_pending_recovery_transaction(vault, recovery, journal)
+    assert vault.read_bytes() == old_vault
+    assert recovery.read_bytes() == old_recovery
+    assert not journal.exists()
