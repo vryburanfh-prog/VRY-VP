@@ -79,3 +79,18 @@ def test_payload_validator_rejects_missing_account_list():
 
     with pytest.raises(ValueError, match="account list"):
         validate_vault_payload({"totp_secret": "A" * 32})
+
+
+@pytest.mark.parametrize(
+    ("current", "expected", "should_clear"),
+    [
+        ("copied secret", "copied secret", True),
+        ("new unrelated text", "copied secret", False),
+        ("", "copied secret", False),
+        ("same", None, False),
+    ],
+)
+def test_clipboard_is_cleared_only_when_value_is_unchanged(current, expected, should_clear):
+    from vault_state import clipboard_matches_expected
+
+    assert clipboard_matches_expected(current, expected) is should_clear
