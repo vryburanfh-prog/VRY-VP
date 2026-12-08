@@ -65,7 +65,7 @@ Implement two deliberate modes:
 
 ## Phase 2 — Windows build and packaging pipeline
 
-**Status: CI packaging pipeline complete; clean-machine validation remains in Phase 3**
+**Status: CI packaging pipeline complete and re-verified at current branch head; clean-machine validation remains in Phase 3**
 
 - Add a dedicated Windows GitHub Actions workflow using a supported Windows runner and a pinned Python version.
 - Install the exact tested application dependencies.
@@ -114,7 +114,7 @@ This verifies CI build, startup, and basic portable-data-folder selection only. 
 
 ## Phase 3 — Clean-machine and portability QA
 
-**Status: not started**
+**Status: in progress — user-reported recovery, backup/restore, and portable relocation checks completed; clean-machine validation remains open**
 
 Test on clean Windows 10/11 x64 environments with no Python installed:
 
@@ -160,7 +160,7 @@ A ZIP containing an onedir application folder is the safest first milestone. It 
 
 ## Current release decision
 
-**Not ready for public production distribution.** The earlier Windows packaging checkpoint is verified, and the user has since reported successful recovery, backup/restore, and portable-folder relocation tests. The latest restore-hardening commit has passed both Linux and Windows QA (92 tests on each platform), while its two packaging jobs and the documentation-triggered workflow are still pending at the time of this update. Remaining release gates include real legacy-fixture verification, a complete Git-history secret/data scan, clean-machine Windows 10/11 first-run and no-Python testing, remaining Windows permission/fault-condition tests, and final artifact/checksum verification for the latest code.
+**Not ready for public production distribution.** Current branch head `5d9f8b88916ceba102b98fc0bc30c936e92407b3` passed all four jobs in workflow run [48015389198](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48015389198): Linux QA (92 tests), native Windows QA (92 tests), Windows onedir packaging/startup smoke test, and Windows single-file packaging/startup/data-folder smoke test. Both artifacts were uploaded successfully. The user has reported successful offline recovery, encrypted backup/restore, and portable-folder relocation. Remaining release gates include a complete Git-history secret/data scan, verification against a real anonymized legacy v0.4 vault fixture (the current PVLT2 test is constructed), clean-machine Windows 10/11 first-run and no-Python testing, remaining Windows permission/fault-condition tests, and independent verification of the latest downloaded artifact checksums. These CI results do not constitute independent cryptographic review or formal production acceptance.
 
 
 ### User-reported manual QA checkpoint — 2026-12-08
@@ -203,3 +203,20 @@ Verified checksums from the Windows packaging logs:
 - `PersonalVault-Windows-x64-Portable.zip`: `414e8e8d1a256f92182cf806a3c56fedfa94f9860d3cc74b72592c6e3485d6fa`
 
 Artifacts are available from the workflow run for 30 days (until 2027-01-07). This validates packaging and startup smoke tests, not a clean Windows 10/11 user-machine acceptance test. The run tested code commit `090ef861`; later commits in this branch are documentation-only, and their own workflow runs remain pending.
+
+
+### Current branch-head verification — 2026-12-08
+
+Workflow run [48015389198](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48015389198) verified branch head `5d9f8b88916ceba102b98fc0bc30c936e92407b3` with all four jobs successful:
+
+- Linux QA: **92 passed**; Ruff, Bandit, and pip-audit passed.
+- Native Windows QA: **92 passed**; Ruff, Bandit, and pip-audit passed. Bandit emitted expected B105 false-positive warnings for the literal field name `password`, which is explicitly marked `# nosec B105` in the field-size validation map; the scan completed successfully.
+- Windows onedir package: build, startup smoke test, ZIP creation, SHA-256 generation, and artifact upload passed.
+- Windows single-file package: build, startup/data-folder smoke test, SHA-256 generation, and artifact upload passed.
+
+Current artifacts (available until 2027-01-07):
+
+- [Single-file artifact](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48015389198/artifacts/16148095350), artifact ID `16148095350`; executable SHA-256: `597bebb9afa81faf5dff6ee37ef901bbc0a4c0c6a78599fe1b5d369d0e5949cd`.
+- [Portable ZIP artifact](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/48015389198/artifacts/16146763942), artifact ID `16146763942`; ZIP SHA-256: `54e0f8b112b2af77dd800ef364144376a082be8bb3cd225948b491c763dbd930`.
+
+These hashes were read from the Windows packaging logs; they have not yet been independently recomputed from locally downloaded artifacts. The current artifact run is the preferred download source; the older run `48014872816` should no longer be treated as the latest package.
