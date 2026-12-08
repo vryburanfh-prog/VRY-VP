@@ -1,4 +1,15 @@
-PERSONAL VAULT v0.4
+PERSONAL VAULT v0.4 — WINDOWS PORTABLE PACKAGE
+
+PORTABLE WINDOWS PACKAGE
+- The downloadable Windows package is a ZIP containing a standalone folder-based application. Python does not need to be installed on the target PC.
+- Extract the entire ZIP to a normal writable folder, such as Documents\\Personal Vault or a USB drive. Do not extract under Program Files.
+- Keep PersonalVault.exe, the supporting _internal folder, portable.flag, and README.txt together.
+- Double-click PersonalVault.exe to start. The first launch will ask you to create a vault and configure an authenticator app.
+- The ZIP intentionally does not contain a vault, account records, passwords, TOTP secrets, or user backups.
+- In portable mode, the encrypted vault is created in the "Vault Data" folder beside the EXE. Move or back up that entire folder together with the app folder.
+- To move the vault to another compatible Windows PC, close the app and copy the entire portable folder. Keep a separate encrypted backup on another drive.
+- For an existing v0.4 installation, first make a separate backup. Copy the existing "Vault Data" folder into the extracted portable app folder. Do not delete the original until you have opened the copied vault and verified your accounts.
+- If the Windows security warning appears, do not bypass it blindly. Verify the package source and SHA-256 checksum first. This build is not code-signed.
 
 Included features
 - AES-256-GCM encrypted vault.
