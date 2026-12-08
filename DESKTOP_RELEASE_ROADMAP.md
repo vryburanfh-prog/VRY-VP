@@ -1,0 +1,118 @@
+# Personal Vault — Standalone Portable Desktop Release Roadmap
+
+**Target:** a self-contained Windows desktop application that can run without a separately installed Python environment and can be carried to another compatible PC with its encrypted vault data.
+
+**Cost constraint:** use free GitHub Actions, PyInstaller, Python, and open-source QA tools. Code signing and paid distribution services are optional, not release prerequisites.
+
+## Release principles
+
+1. The encrypted vault file remains portable: encryption must continue to depend on the user's master password and versioned KDF parameters, not a machine-bound Windows key.
+2. Application binaries and vault data must be separate concepts. Never write user data into a protected installation directory such as `Program Files`.
+3. Portable mode must be explicit and documented. A user must understand that anyone with access to the portable folder can copy or delete the encrypted vault and backups.
+4. Do not silently migrate, overwrite, or reset existing data. Every data-location migration must be backed up, verified, and reversible.
+5. Ship a folder-based package first. Do not optimize for a single-file EXE until the folder package has passed clean-machine testing.
+6. No production release until the security and QA release gates in `SECURITY_QA_AUDIT.md` are satisfied.
+
+## Phase 0 — Finish security and data-integrity gates
+
+**Status: in progress**
+
+- Close remaining High/Critical findings or explicitly accept documented limitations.
+- Complete save/close, backup/restore, lock contention, and interrupted-write fault tests.
+- Test a real anonymized v0.4 PVLT2/PVLT3 vault fixture without changing the original.
+- Validate the TOTP assurance model and avoid claiming independent MFA while the TOTP secret is stored inside the encrypted payload.
+- Complete a Git-history scan for accidentally committed vault files, credentials, or secrets.
+- Keep dependency and GitHub Actions audits green.
+
+**Exit gate:** no unresolved Critical or High data-loss/confidentiality issue; all automated security checks pass.
+
+## Phase 1 — Separate application and data locations
+
+**Status: not started**
+
+Implement two deliberate modes:
+
+### Portable mode
+- Application folder contains the executable and supporting runtime files.
+- A clearly identified `Vault Data` folder is stored beside the application package, not mixed into the executable's internal runtime directory.
+- Moving the entire portable folder to another compatible Windows PC preserves access, provided the user has the master password and the same supported vault format.
+- The application checks that the folder is writable before setup or save operations.
+
+### Per-user mode
+- Store data under the current Windows user's local application-data directory, for example `%LOCALAPPDATA%\PersonalVault\`.
+- Keep the application binaries in a normal install location while ensuring the data directory is writable by the standard user.
+- Provide a documented export/import operation between per-user and portable folders.
+
+### Migration safeguards
+- On first launch after an upgrade, detect the old beside-executable `Vault Data` folder.
+- Offer a controlled copy/migration, never an automatic destructive move.
+- Verify copied vault and backup bytes before marking migration complete.
+- Keep the original folder until the user has opened the migrated vault successfully and confirmed the accounts are present.
+- Continue using the cross-process lock per data directory.
+
+**Exit gate:** tests cover first launch, existing v0.4 data, missing config/vault pair, read-only install directory, portable-folder relocation, and migration rollback.
+
+## Phase 2 — Windows build and packaging pipeline
+
+**Status: not started**
+
+- Add a dedicated Windows GitHub Actions workflow using a supported Windows runner and a pinned Python version.
+- Install the exact tested application dependencies.
+- Run pytest, Ruff, Bandit, and pip-audit on Windows.
+- Build with PyInstaller in **onedir** mode first. The package should contain the EXE, Qt runtime/plugins, and required libraries.
+- Include the application icon, product name, version metadata, and a concise legal/readme file.
+- Produce a ZIP artifact containing the complete package. Keep vault data out of the build artifact.
+- Generate a SHA-256 checksum manifest for the ZIP.
+- Do not embed test passwords, TOTP secrets, sample user vaults, or production data in the artifact.
+
+**Exit gate:** successful repeatable Windows build; package contains no user data; build artifact checksum is generated and independently verifiable.
+
+## Phase 3 — Clean-machine and portability QA
+
+**Status: not started**
+
+Test on clean Windows 10/11 x64 environments with no Python installed:
+
+- Launch, create a synthetic test vault, close, reopen, and authenticate.
+- Add, edit, search, sort, and delete synthetic entries.
+- Confirm clipboard clearing after timeout and when locking/closing.
+- Confirm the app refuses a second simultaneous process for the same data folder.
+- Test manual/automatic backup, restore, corrupt backup, wrong password, and failed restore writes.
+- Test standard-user permissions, read-only locations, full disk, and interrupted writes.
+- Copy the entire portable package and encrypted data folder to a different directory and a second PC; verify unlock without relying on machine-bound secrets.
+- Confirm a missing file never triggers silent reinitialization.
+- Confirm logs and error messages do not disclose passwords, TOTP secrets, or decrypted entry contents.
+
+**Exit gate:** documented test evidence, no unexplained data loss, and successful portable relocation.
+
+## Phase 4 — Release packaging and user documentation
+
+**Status: not started**
+
+- Publish a versioned ZIP package, not a silent auto-updater.
+- Include a quick-start guide, data-location explanation, backup/recovery guide, security limitations, and upgrade instructions.
+- Include SHA-256 checksums and a concise change log.
+- Explain that encrypted backups on the same drive do not protect against drive loss; users need an additional offline copy.
+- Explain that TOTP is currently an additional login check after decryption, not an independent cryptographic factor.
+- Provide a rollback procedure that preserves the previous application and data folder.
+- Keep code signing optional. Free signing is not guaranteed; never advise users to bypass Windows security warnings.
+
+**Exit gate:** reproducible artifact, verified checksum, release notes, recovery guide, and approved release review.
+
+## Phase 5 — Maintenance
+
+**Status: not started**
+
+- Run dependency audits and CI on every change.
+- Review security advisories and update pinned dependencies deliberately.
+- Test every supported vault format before changing KDF, encryption, or payload schema.
+- Keep a documented support window for older vault formats.
+- Never auto-update vault data or encryption parameters without a verified backup and an explicit migration path.
+
+## Recommended initial distribution format
+
+A ZIP containing an onedir application folder is the safest first milestone. It is easier to inspect, troubleshoot, and update than a one-file executable. Once the onedir package passes clean-machine and relocation tests, a one-file build can be evaluated as an optional convenience variant.
+
+## Current release decision
+
+**Not ready for public production distribution.** The security branch has a growing automated QA baseline, but Windows packaging, data-location separation, real legacy-fixture verification, history scanning, and clean-machine portability testing remain open.
