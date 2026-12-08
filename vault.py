@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 import secrets
 import string
@@ -45,8 +46,8 @@ def read_attempt_state():
         locked_until = time.time() + 900
         try:
             write_attempt_state(9, locked_until)
-        except Exception:
-            pass
+        except OSError as exc:
+            logging.warning("Could not persist normalized authentication lockout state: %s", exc)
         return {"failures": 9, "locked_until": locked_until}
 
 
