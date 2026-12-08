@@ -325,3 +325,14 @@ The latest documentation-only update is subject to its own CI run. The 64-test c
 - Updated the README and desktop release roadmap with the two modes and current migration limitations.
 
 **Not yet verified:** the path resolver's latest CI run is pending. Windows-specific path semantics, Program Files permissions, standard-user behavior, migration/rollback, and moving a portable folder to a second PC remain external QA gates.
+
+
+### Verified portable/per-user path resolver checkpoint
+
+At commit `310cf23bc0f17432b01a0aac201f653f9b94bf27`, workflow run `47964372406` completed successfully:
+
+- pytest: **69 passed**.
+- Python compilation, Ruff, Bandit, and pip-audit: passed.
+- No known dependency vulnerabilities were reported.
+
+The new path resolver tests are included in this count. This verifies the pure path-selection rules in Linux CI; it does not yet prove Windows ACL behavior, standard-user access, legacy migration, or cross-PC relocation.
