@@ -31,19 +31,10 @@ Upgrade instructions
 2. Make a separate copy of your entire existing "Vault Data" folder.
 3. Extract this package into a new folder, for example "Personal Vault v0.4".
 4. Copy your existing "Vault Data" folder into the new folder.
-5. Open PowerShell in the new folder.
-6. Run:
+5. Open the extracted folder and run PersonalVault.exe. The ZIP is self-contained; Python is not required.
+6. If this is an existing vault, verify your accounts before deleting or archiving the original data folder.
 
-   py -3 -m venv .venv
-   .\\.venv\\Scripts\\python.exe -m pip install --upgrade pip
-   .\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt
-   .\\.venv\\Scripts\\python.exe -m pip install pyinstaller
-   .\\.venv\\Scripts\\python.exe -m PyInstaller --noconfirm --clean --onefile --windowed --name PersonalVault --icon=PersonalVault.ico vault.py
-
-7. Run dist\\PersonalVault.exe.
-
-Your existing vault data remains in the copied "Vault Data" folder.
-Do not delete the old folder until you have opened the new EXE and verified your accounts.
+The downloadable portable package is built by the repository's Windows packaging workflow. Building from source is a developer task and is documented in DESKTOP_RELEASE_ROADMAP.md.
 
 
 Data location modes
