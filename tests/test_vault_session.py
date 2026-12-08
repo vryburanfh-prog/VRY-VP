@@ -251,6 +251,88 @@ def test_restore_backup_does_not_replace_vault_when_pre_restore_backup_fails(
     assert errors and errors[0][0] == "Restore failed"
 
 
+def test_restore_backup_rejects_unverified_pre_restore_backup(
+    window_with_test_storage, tmp_path, monkeypatch
+):
+    window = window_with_test_storage
+    active_file = vault.VAULT_FILE
+    current_blob = b"current encrypted vault"
+    active_file.write_bytes(current_blob)
+    selected = tmp_path / "selected-backup.pvlt"
+    selected.write_bytes(b"selected encrypted backup")
+    wrong_backup = tmp_path / "wrong-before-image.pvlt"
+    wrong_backup.write_bytes(b"not the current vault")
+    original_payload, original_salt = window.payload, window.salt
+    restored_payload = {"totp_secret": "B" * 32, "entries": []}
+    _prepare_restore_dialog(monkeypatch, selected)
+    monkeypatch.setattr(
+        vault, "decrypt_payload",
+        lambda *_args: (restored_payload, b"fedcba9876543210", 3),
+    )
+    monkeypatch.setattr(vault, "create_encrypted_backup", lambda: wrong_backup)
+    errors = []
+    monkeypatch.setattr(vault, "error", lambda _p, title, message: errors.append((title, message)))
+    writes = []
+    original_write = vault.atomic_write
+
+    def track_write(path, data):
+        writes.append((path, data))
+        return original_write(path, data)
+
+    monkeypatch.setattr(vault, "atomic_write", track_write)
+    window.restore_backup()
+
+    assert active_file.read_bytes() == current_blob
+    assert window.payload is original_payload
+    assert window.salt is original_salt
+    assert writes == []
+    assert errors and "could not be verified" in errors[0][1]
+
+
+def test_restore_backup_refuses_to_overwrite_vault_changed_during_backup(
+    window_with_test_storage, tmp_path, monkeypatch
+):
+    window = window_with_test_storage
+    active_file = vault.VAULT_FILE
+    current_blob = b"current encrypted vault"
+    externally_updated = b"external newer vault"
+    active_file.write_bytes(current_blob)
+    selected = tmp_path / "selected-backup.pvlt"
+    selected.write_bytes(b"selected encrypted backup")
+    backup = tmp_path / "verified-before-image.pvlt"
+    backup.write_bytes(current_blob)
+    original_payload, original_salt = window.payload, window.salt
+    restored_payload = {"totp_secret": "B" * 32, "entries": []}
+    _prepare_restore_dialog(monkeypatch, selected)
+    monkeypatch.setattr(
+        vault, "decrypt_payload",
+        lambda *_args: (restored_payload, b"fedcba9876543210", 3),
+    )
+
+    def mutate_during_backup():
+        active_file.write_bytes(externally_updated)
+        return backup
+
+    monkeypatch.setattr(vault, "create_encrypted_backup", mutate_during_backup)
+    errors = []
+    monkeypatch.setattr(vault, "error", lambda _p, title, message: errors.append((title, message)))
+    writes = []
+    original_write = vault.atomic_write
+
+    def track_write(path, data):
+        writes.append((path, data))
+        return original_write(path, data)
+
+    monkeypatch.setattr(vault, "atomic_write", track_write)
+    window.restore_backup()
+
+    assert active_file.read_bytes() == externally_updated
+    assert window.payload is original_payload
+    assert window.salt is original_salt
+    assert writes == []
+    assert errors and "changed while preparing the restore" in errors[0][1]
+
+
 def test_restore_backup_write_failure_preserves_current_vault_and_session(
     window_with_test_storage, tmp_path, monkeypatch
 ):
