@@ -626,7 +626,7 @@ class VaultWindow(QMainWindow):
             # Stage the new key first. Keep the current recovery envelope valid
             # unless the user confirms they have stored the replacement key.
             dialog = RecoveryKeyDialog(recovery_key)
-            if dialog.exec() != QDialog.Accepted:
+            if not dialog.exec():
                 return
             atomic_write(RECOVERY_FILE, envelope)
             QMessageBox.information(
