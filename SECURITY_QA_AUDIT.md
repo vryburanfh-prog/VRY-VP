@@ -164,3 +164,38 @@ CI must never upload vault data, test credentials, TOTP seeds, or real user back
 The current v0.4 implementation has useful foundations (AES-GCM authenticated encryption, Argon2id, atomic replacement, encrypted backups, and explicit security limitations in README). However, the incomplete-setup overwrite path and silent save failure need immediate correction. Independent MFA claims, concurrency control, full schema validation, and automated tests must be addressed before a production release.
 
 **Status:** Baseline review recorded. No application source code has been modified by this audit document. No tests have been executed or passed as part of this review.
+
+
+## 7. Remediation progress — 2026-12-08
+
+The following updates apply to the isolated branch `security/phase-1-hardening-baseline`. They do not alter `main`.
+
+| Finding | Current status | Evidence / remaining gate |
+|---|---|---|
+| PV-SEC-002 | **Implemented; unit-tested** | Startup distinguishes new, existing, and incomplete file pairs. Incomplete pairs fail closed. Pure state tests cover all four combinations. |
+| PV-SEC-003 | **Implemented; GUI fault tests pending** | Close now retries a failed save or keeps the vault open on Cancel. Automated fault-injection of Qt close behavior is still required. |
+| PV-SEC-005 | **Implemented; integration test pending** | An exclusive cross-platform file lock is acquired for the application session. A two-process contention/crash-recovery test remains required before closure. |
+| PV-SEC-006 | **Implemented; boundary tests added** | Decrypted payloads and restored backups pass the same structural and bounded-size validation. Compatibility fixtures for real legacy vault versions and malformed encrypted files remain required. |
+| PV-SEC-011 | **Partially addressed** | Development test tooling now selects pytest 9.0.3 or later. Dependency audit passed on commit `2917a1cf48c5f000cef3cdb39f0dcc88edf0926f`; direct application dependency ranges are not yet fully locked. |
+| PV-SEC-012 | **Partially addressed** | A GitHub Actions workflow now runs compilation, pytest, Ruff, Bandit, and pip-audit. All five stages passed on commit `2917a1cf48c5f000cef3cdb39f0dcc88edf0926f`. Later commits adding the process lock and additional boundary tests are awaiting their own CI results. This is not full release QA. |
+| PV-SEC-013 | **Partially addressed** | A strict `.gitignore` now excludes local vault data, secrets, environments, and build output. A full Git history scan is still required. |
+
+### Current verified CI checkpoint
+
+At commit `2917a1cf48c5f000cef3cdb39f0dcc88edf0926f`, GitHub Actions reported success for:
+- Python compilation;
+- pytest (including the initial payload-validation tests);
+- Ruff;
+- Bandit; and
+- pip-audit.
+
+This checkpoint predates the process-lock commits and the latest added boundary tests. Do not treat it as verification of those later changes. No Windows GUI, packaging, multi-process, penetration, or independent cryptographic testing has been completed.
+
+### Remaining priority
+
+1. Verify CI on the latest branch head, including the new process-lock dependency and payload boundary tests.
+2. Add tests for AES-GCM round trips/tampering and PVLT2/PVLT3 compatibility.
+3. Add atomic-write and backup/restore fault-injection tests.
+4. Prove process-lock contention across two processes and verify safe release after normal exit/crash.
+5. Address clipboard ownership, application-wide idle monitoring, malformed login-throttle state, and portable/per-user data-directory modes.
+6. Decide and document the actual TOTP assurance model; current TOTP secret remains inside the encrypted payload and is not an independent factor against offline vault cracking.
