@@ -53,3 +53,29 @@ def test_payload_validator_rejects_non_string_entry_fields():
 
     with pytest.raises(ValueError):
         validate_vault_payload({"totp_secret": "A" * 32, "entries": [{"title": 42}]})
+
+
+def test_payload_validator_rejects_excessive_account_count():
+    from vault_state import MAX_ENTRIES, validate_vault_payload
+
+    payload = {"totp_secret": "A" * 32, "entries": [{}] * (MAX_ENTRIES + 1)}
+    with pytest.raises(ValueError, match="supported limit"):
+        validate_vault_payload(payload)
+
+
+def test_payload_validator_rejects_oversized_account_field():
+    from vault_state import validate_vault_payload
+
+    payload = {
+        "totp_secret": "A" * 32,
+        "entries": [{"notes": "x" * 10_001}],
+    }
+    with pytest.raises(ValueError, match="notes length limit"):
+        validate_vault_payload(payload)
+
+
+def test_payload_validator_rejects_missing_account_list():
+    from vault_state import validate_vault_payload
+
+    with pytest.raises(ValueError, match="account list"):
+        validate_vault_payload({"totp_secret": "A" * 32})
