@@ -187,7 +187,7 @@ class SetupDialog(QDialog):
             error(self, "Mismatch", "The master passwords do not match.")
             return
         secret = pyotp.random_base32()
-        self.result_data = (u, p, secret, uri)
+        self.result_data = (u, p, secret)
         self.accept()
 
 class LoginDialog(QDialog):
@@ -547,7 +547,7 @@ def main():
         setup = SetupDialog()
         if not setup.exec() or not setup.result_data:
             return
-        username, password, totp_secret, totp_uri = setup.result_data
+        username, password, totp_secret = setup.result_data
         salt = secrets.token_bytes(16)
         payload = {"entries": [], "totp_secret": totp_secret}
         atomic_write(VAULT_FILE, encrypt_payload(payload, password, salt))
