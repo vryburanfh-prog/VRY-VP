@@ -26,7 +26,22 @@ def atomic_write(path: Path, data: bytes) -> None:
             os.remove(temp_name)
 
 
-def create_encrypted_backup(source: Path, backup_dir: Path, max_backups: int = 30):
+def read_bounded_file(path: Path, max_bytes: int) -> bytes:
+    """Read a file only when its size is within a caller-supplied limit."""
+    path = Path(path)
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 0:
+        raise ValueError("File size limit must be a non-negative integer.")
+    if path.stat().st_size > max_bytes:
+        raise ValueError("File exceeds the supported size limit.")
+    data = path.read_bytes()
+    if len(data) > max_bytes:
+        raise ValueError("File exceeds the supported size limit.")
+    return data
+
+
+def create_encrypted_backup(
+    source: Path, backup_dir: Path, max_backups: int = 30, max_source_bytes: int | None = None
+):
     """Create an atomic byte-for-byte backup and prune oldest backups.
 
     The source is expected to be an already-encrypted vault file. A cleanup
@@ -42,7 +57,8 @@ def create_encrypted_backup(source: Path, backup_dir: Path, max_backups: int = 3
     backup_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     target = backup_dir / f"vault_{stamp}.pvlt"
-    atomic_write(target, source.read_bytes())
+    source_data = source.read_bytes() if max_source_bytes is None else read_bounded_file(source, max_source_bytes)
+    atomic_write(target, source_data)
 
     backups = sorted(
         backup_dir.glob("vault_*.pvlt"),
