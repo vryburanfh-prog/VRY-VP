@@ -1,0 +1,106 @@
+import json
+
+import pytest
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+import vault_crypto
+
+
+SALT = b"0123456789abcdef"
+KEY = b"K" * 32
+PAYLOAD = {
+    "totp_secret": "A" * 32,
+    "entries": [
+        {
+            "category": "Work",
+            "title": "Example",
+            "website": "https://example.test",
+            "username": "person",
+            "password": "a long test password",
+            "notes": "test record",
+        }
+    ],
+}
+
+
+@pytest.fixture
+def fixed_key(monkeypatch):
+    monkeypatch.setattr(vault_crypto, "derive_key", lambda password, salt, version=3: KEY)
+
+
+def test_pvlt3_round_trip_preserves_payload_and_salt(fixed_key):
+    blob = vault_crypto.encrypt_payload(PAYLOAD, "test master password", SALT)
+
+    restored, salt, version = vault_crypto.decrypt_payload(blob, "test master password")
+
+    assert restored == PAYLOAD
+    assert salt == SALT
+    assert version == 3
+    assert blob.startswith(vault_crypto.MAGIC_V3)
+
+
+def test_wrong_password_fails_authentication(monkeypatch):
+    monkeypatch.setattr(
+        vault_crypto,
+        "derive_key",
+        lambda password, salt, version=3: KEY if password == "right" else b"Z" * 32,
+    )
+    blob = vault_crypto.encrypt_payload(PAYLOAD, "right", SALT)
+
+    with pytest.raises(InvalidTag):
+        vault_crypto.decrypt_payload(blob, "wrong")
+
+
+def test_ciphertext_tampering_is_rejected(fixed_key):
+    blob = bytearray(vault_crypto.encrypt_payload(PAYLOAD, "password", SALT))
+    blob[-1] ^= 0x01
+
+    with pytest.raises(InvalidTag):
+        vault_crypto.decrypt_payload(bytes(blob), "password")
+
+
+def test_header_tampering_is_rejected(fixed_key):
+    blob = bytearray(vault_crypto.encrypt_payload(PAYLOAD, "password", SALT))
+    blob[0] ^= 0x01
+
+    with pytest.raises(ValueError, match="Unsupported"):
+        vault_crypto.decrypt_payload(bytes(blob), "password")
+
+
+def test_truncated_or_unknown_format_is_rejected():
+    with pytest.raises(ValueError, match="Invalid or damaged"):
+        vault_crypto.decrypt_payload(b"PVLT3", "password")
+    with pytest.raises(ValueError, match="Unsupported or damaged"):
+        vault_crypto.decrypt_payload(b"OTHER" + b"x" * 60, "password")
+
+
+def test_pvlt2_legacy_file_remains_readable(monkeypatch):
+    monkeypatch.setattr(vault_crypto, "derive_key", lambda password, salt, version=3: KEY)
+    nonce = b"N" * 12
+    raw = json.dumps(PAYLOAD, ensure_ascii=False).encode("utf-8")
+    ciphertext = AESGCM(KEY).encrypt(nonce, raw, vault_crypto.AAD_V2)
+    legacy_blob = vault_crypto.MAGIC_V2 + SALT + nonce + ciphertext
+
+    restored, salt, version = vault_crypto.decrypt_payload(legacy_blob, "legacy password")
+
+    assert restored == PAYLOAD
+    assert salt == SALT
+    assert version == 2
+
+
+def test_encryption_rejects_invalid_payload_before_writing(fixed_key):
+    invalid = {"totp_secret": "not-base32", "entries": []}
+
+    with pytest.raises(ValueError, match="authenticator"):
+        vault_crypto.encrypt_payload(invalid, "password", SALT)
+
+
+def test_encryption_rejects_invalid_salt():
+    with pytest.raises(ValueError, match="salt"):
+        vault_crypto.derive_key("password", b"short", version=3)
+
+
+def test_unsupported_kdf_version_is_rejected():
+    with pytest.raises(ValueError, match="Unsupported"):
+        vault_crypto.derive_key("password", SALT, version=4)
