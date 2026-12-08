@@ -329,13 +329,6 @@ class VaultWindow(QMainWindow):
     def reset_idle(self):
         self.idle_timer.start(5 * 60 * 1000)
 
-    def event(self, event):
-        result = super().event(event)
-        if event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.KeyPress):
-            if hasattr(self, "idle_timer"):
-                self.reset_idle()
-        return result
-
     def save(self):
         if VAULT_FILE.exists():
             create_encrypted_backup()
@@ -496,6 +489,28 @@ class VaultWindow(QMainWindow):
         self.master_password = None
         super().closeEvent(event)
 
+class VaultActivityFilter(QObject):
+    """Reset inactivity timeout for input in the vault window and child dialogs."""
+
+    ACTIVITY_EVENTS = {
+        QEvent.Type.MouseButtonPress,
+        QEvent.Type.KeyPress,
+        QEvent.Type.Wheel,
+        QEvent.Type.TouchBegin,
+    }
+
+    def __init__(self, window, on_activity):
+        super().__init__(window)
+        self.window = window
+        self.on_activity = on_activity
+
+    def eventFilter(self, watched, event):
+        if event.type() in self.ACTIVITY_EVENTS and isinstance(watched, QWidget):
+            if watched is self.window or self.window.isAncestorOf(watched):
+                self.on_activity()
+        return False
+
+
 def main():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     app = QApplication(sys.argv)
@@ -569,6 +584,8 @@ def main():
             return
 
     window = VaultWindow(username, login.master_password, login.payload, login.salt)
+    activity_filter = VaultActivityFilter(window, window.reset_idle)
+    app.installEventFilter(activity_filter)
     window.show()
     sys.exit(app.exec())
 
