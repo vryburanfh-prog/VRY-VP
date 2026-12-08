@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import re
 import secrets
 import string
@@ -18,19 +19,27 @@ import pyotp
 from filelock import FileLock, Timeout
 from vault_state import clipboard_matches_expected, validate_attempt_state, vault_setup_state
 from vault_crypto import MAX_VAULT_FILE_BYTES, decrypt_payload, encrypt_payload
+from vault_paths import resolve_data_directory
 from vault_storage import (
     atomic_write,
     create_encrypted_backup as create_backup_file,
     read_bounded_file,
 )
 
-# Portable paths: data lives beside the EXE or source script.
+# Preserve existing v0.4 data, allow explicit portable mode, and keep new
+# frozen installations out of protected application-install directories.
 if getattr(sys, "frozen", False):
     APP_HOME = Path(sys.executable).resolve().parent
 else:
     APP_HOME = Path(__file__).resolve().parent
 
-DATA_DIR = APP_HOME / "Vault Data"
+DATA_DIR = resolve_data_directory(
+    APP_HOME,
+    is_frozen=bool(getattr(sys, "frozen", False)),
+    portable_marker_exists=(APP_HOME / "portable.flag").is_file(),
+    legacy_data_exists=(APP_HOME / "Vault Data").is_dir(),
+    local_appdata=os.environ.get("LOCALAPPDATA"),
+)
 VAULT_FILE = DATA_DIR / "vault.pvlt"
 CONFIG_FILE = DATA_DIR / "vault_config.json"
 ATTEMPT_FILE = DATA_DIR / "login_attempts.json"
@@ -509,9 +518,19 @@ class VaultActivityFilter(QObject):
 
 
 def main():
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        error(
+            None,
+            "Vault data folder unavailable",
+            "Personal Vault cannot create or access its data folder. "
+            "Choose a writable portable folder or check your Windows account permissions.\n\n"
+            + str(exc)
+        )
+        return
 
     # Hold an exclusive lock for the entire session to prevent stale concurrent writes.
     process_lock = FileLock(str(DATA_DIR / ".vault.lock"), timeout=0)
@@ -523,6 +542,15 @@ def main():
             "Vault already open",
             "Another Personal Vault instance is already using this data folder. "
             "Close that instance before opening the vault again."
+        )
+        return
+    except OSError as exc:
+        error(
+            None,
+            "Vault storage unavailable",
+            "Personal Vault cannot lock or access the selected data folder. "
+            "Check that the folder is writable and not blocked by another application.\n\n"
+            + str(exc)
         )
         return
 
