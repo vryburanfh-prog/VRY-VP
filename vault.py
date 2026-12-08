@@ -24,6 +24,8 @@ from vault_storage import (
     atomic_write,
     create_encrypted_backup as create_backup_file,
     read_bounded_file,
+    replace_recovery_pair,
+    recover_pending_recovery_transaction,
 )
 from vault_recovery import (
     MAX_RECOVERY_BLOB_BYTES,
@@ -54,6 +56,7 @@ ATTEMPT_FILE = DATA_DIR / "login_attempts.json"
 BACKUP_FILE = DATA_DIR / "vault.pvlt.pre_v3_backup"
 BACKUP_DIR = DATA_DIR / "Backups"
 RECOVERY_FILE = DATA_DIR / "vault.recovery"
+RECOVERY_TRANSACTION_FILE = DATA_DIR / "vault.recovery.transaction"
 MAX_BACKUPS = 30
 
 def read_attempt_state():
@@ -288,17 +291,18 @@ class RecoveryDialog(QDialog):
             # Require a verified encrypted backup before changing either live file.
             if create_encrypted_backup() is None:
                 raise OSError("A safety backup could not be created.")
-            atomic_write(VAULT_FILE, new_blob)
-            try:
-                atomic_write(RECOVERY_FILE, new_envelope)
-                # Ensure a fresh backup exists under the replacement password too.
-                if create_encrypted_backup() is None:
-                    raise OSError("A post-reset safety backup could not be created.")
-            except Exception:
-                # Restore the original matching vault/envelope pair if the reset cannot finish.
-                atomic_write(VAULT_FILE, old_blob)
-                atomic_write(RECOVERY_FILE, envelope)
-                raise
+            replace_recovery_pair(
+                VAULT_FILE,
+                RECOVERY_FILE,
+                RECOVERY_TRANSACTION_FILE,
+                new_blob,
+                new_envelope,
+            )
+            # Ensure a fresh backup exists under the replacement password too.
+            if create_encrypted_backup() is None:
+                # The live pair is already committed; keep the pre-reset backup and
+                # report the missing post-reset backup without rolling back credentials.
+                logging.warning("Could not create the post-reset encrypted backup.")
 
             try:
                 write_attempt_state(0, 0)
@@ -739,6 +743,22 @@ def main():
             "Vault storage unavailable",
             "Personal Vault cannot lock or access the selected data folder. "
             "Check that the folder is writable and not blocked by another application.\n\n"
+            + str(exc)
+        )
+        return
+
+    # A reset interrupted by power loss or process termination is rolled back
+    # before any login or recovery attempt can observe a mismatched file pair.
+    try:
+        recover_pending_recovery_transaction(
+            VAULT_FILE, RECOVERY_FILE, RECOVERY_TRANSACTION_FILE
+        )
+    except Exception as exc:
+        error(
+            None,
+            "Vault recovery transaction needs attention",
+            "An interrupted password reset could not be safely rolled back. "
+            "Do not modify the Vault Data folder. Preserve it and seek controlled recovery.\n\n"
             + str(exc)
         )
         return
