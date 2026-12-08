@@ -45,6 +45,16 @@ Data location modes
 - The encrypted vault is not tied to a specific Windows account or PC. Keep a separate encrypted backup before moving data.
 - If an existing data folder is missing either "vault_config.json" or "vault.pvlt", the app stops and requests recovery rather than initializing over the remaining file.
 
+Recovery key and forgotten-password recovery
+- New vault setup creates a separate encrypted recovery envelope named vault.recovery inside the protected Vault Data folder.
+- The app displays a randomly generated recovery key once during setup. Store it offline, separately from the PC and the Vault Data folder.
+- If you forget the master password, choose “Forgot master password? Recover with key” on the login screen, enter the recovery key, and set a new master password.
+- Your authenticator app is still required for normal sign-in after recovery.
+- A successful password reset re-encrypts the vault and rotates the recovery key. Store the newly displayed key; the previous key will no longer work.
+- If both the master password and recovery key are lost, the encrypted vault cannot be recovered. The recovery envelope is not a cloud account reset service.
+- Never commit, email, or store the recovery key with the vault. Anyone possessing it can recover the current master password.
+- Older vaults receive a recovery envelope after the first successful login; the app then displays the key.
+
 Backup details
 - Backups are encrypted copies of the vault file.
 - The app creates a backup before saving changes and before restoring another backup.
