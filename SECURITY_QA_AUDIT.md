@@ -237,3 +237,21 @@ This run includes the extracted cryptographic module and the atomic-storage modu
 - Added tests for non-object state, booleans, negative/float failure counts, NaN/infinite/negative timestamps, excessive future timestamps, and valid state.
 - PV-SEC-008: the clipboard timeout now clears content only if it still matches the exact value copied by the vault. The helper tests cover matching and changed clipboard content. This is a best-effort text comparison; clipboard ownership semantics differ by platform.
 - The clipboard change and audit update passed CI at commit `1b6409e552af0c2769028ee2ded97f3192af21e1`. The login-throttle validation and tests are newer and their own CI result is pending.
+
+
+## 10. Backup/restore and KDF QA expansion — 2026-12-08
+
+The following changes have been added to the isolated hardening branch. Their new CI run is required before they are considered verified:
+
+- Extracted encrypted backup creation and retention into the testable `vault_storage.create_encrypted_backup()` helper. The application delegates its automatic and manual backup path to this helper.
+- Added tests for byte-for-byte encrypted backup copying, retention pruning, missing source handling, and invalid retention limits.
+- Backup-retention cleanup failures are now logged rather than silently swallowed. A successfully written backup remains usable even if an older backup cannot be pruned.
+- Added tests that assert the version-specific Argon2id memory, time, parallelism, and output-length parameters for PVLT2 and PVLT3, plus rejection of invalid password inputs. These tests inspect the configured parameters without allocating 64/128 MiB in normal CI.
+- Expanded compile, Ruff, and Bandit targets to include `vault_crypto.py` and `vault_storage.py`, which were previously exercised indirectly by pytest but not explicitly listed in all static-analysis commands.
+
+### Outstanding restore assurance
+
+- The restore workflow decrypts and validates the selected backup before confirmation and atomically replaces the active encrypted file only after confirmation. The current tests cover the validation and atomic-write primitives separately; a full Qt-level restore fault-injection test remains outstanding.
+- The app still reads the user-selected backup into memory before the decryptor enforces the maximum file size. A pre-read file-size check should be added before release.
+- The backup retention policy is best-effort if Windows or another process prevents deletion of an old backup; the condition is logged and does not invalidate the newly created backup.
+- No real anonymized legacy-v0.4 backup fixture has been supplied or tested.
