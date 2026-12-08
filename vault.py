@@ -527,9 +527,35 @@ class VaultWindow(QMainWindow):
         self.idle_timer.start(5 * 60 * 1000)
 
     def save(self):
-        if VAULT_FILE.exists():
-            create_encrypted_backup()
-        atomic_write(VAULT_FILE, encrypt_payload(self.payload, self.master_password, self.salt))
+        # An unlocked session must never recreate a vault that disappeared or
+        # overwrite the active vault unless its exact before-image is backed up.
+        if not VAULT_FILE.is_file():
+            raise OSError(
+                "The active vault file is missing. The current in-memory data was not written; "
+                "restore the vault file from a known-good backup before continuing."
+            )
+        before_image = read_bounded_file(VAULT_FILE, MAX_VAULT_FILE_BYTES)
+        backup_path = create_encrypted_backup()
+        if backup_path is None:
+            raise OSError(
+                "A safety backup could not be created. The active vault was not changed."
+            )
+        backup_path = Path(backup_path)
+        if not backup_path.is_file() or read_bounded_file(
+            backup_path, MAX_VAULT_FILE_BYTES
+        ) != before_image:
+            raise OSError(
+                "The safety backup could not be verified against the active vault. "
+                "The active vault was not changed."
+            )
+        if read_bounded_file(VAULT_FILE, MAX_VAULT_FILE_BYTES) != before_image:
+            raise OSError(
+                "The active vault changed while saving. The newer file was not overwritten."
+            )
+        atomic_write(
+            VAULT_FILE,
+            encrypt_payload(self.payload, self.master_password, self.salt)
+        )
 
     def refresh(self):
         q = self.search.text().lower()
