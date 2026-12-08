@@ -6,7 +6,6 @@ import string
 import sys
 import time
 from pathlib import Path
-from datetime import datetime
 
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
@@ -19,7 +18,7 @@ import pyotp
 from filelock import FileLock, Timeout
 from vault_state import clipboard_matches_expected, validate_attempt_state, vault_setup_state
 from vault_crypto import decrypt_payload, encrypt_payload
-from vault_storage import atomic_write
+from vault_storage import atomic_write, create_encrypted_backup as create_backup_file
 
 # Portable paths: data lives beside the EXE or source script.
 if getattr(sys, "frozen", False):
@@ -96,19 +95,7 @@ def duplicate_password_count(entries: list) -> int:
 
 
 def create_encrypted_backup():
-    if not VAULT_FILE.exists():
-        return None
-    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    target = BACKUP_DIR / f"vault_{stamp}.pvlt"
-    atomic_write(target, VAULT_FILE.read_bytes())
-    backups = sorted(BACKUP_DIR.glob("vault_*.pvlt"), key=lambda f: f.stat().st_mtime, reverse=True)
-    for old in backups[MAX_BACKUPS:]:
-        try:
-            old.unlink()
-        except OSError:
-            pass
-    return target
+    return create_backup_file(VAULT_FILE, BACKUP_DIR, MAX_BACKUPS)
 
 
 def error(parent, title, message):
