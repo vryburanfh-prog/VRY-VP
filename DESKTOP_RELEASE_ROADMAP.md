@@ -10,7 +10,7 @@
 2. Application binaries and vault data must be separate concepts. Never write user data into a protected installation directory such as `Program Files`.
 3. Portable mode must be explicit and documented. A user must understand that anyone with access to the portable folder can copy or delete the encrypted vault and backups.
 4. Do not silently migrate, overwrite, or reset existing data. Every data-location migration must be backed up, verified, and reversible.
-5. Ship a folder-based package first. Do not optimize for a single-file EXE until the folder package has passed clean-machine testing.
+5. Keep a folder-based package as a diagnostic fallback. A single-file EXE may be built and smoke-tested in CI, but neither package is a production release until clean-machine and portability QA pass.
 6. No production release until the security and QA release gates in `SECURITY_QA_AUDIT.md` are satisfied.
 
 ## Phase 0 — Finish security and data-integrity gates
@@ -64,7 +64,7 @@ Implement two deliberate modes:
 
 ## Phase 2 — Windows build and packaging pipeline
 
-**Status: in progress — Windows onedir and single-file build jobs added; single-file artifact validation pending**
+**Status: CI packaging pipeline complete; clean-machine validation remains in Phase 3**
 
 - Add a dedicated Windows GitHub Actions workflow using a supported Windows runner and a pinned Python version.
 - Install the exact tested application dependencies.
@@ -87,7 +87,21 @@ Implement two deliberate modes:
 - It checks that no user `Vault Data` directory is embedded in the build.
 - It starts the packaged executable for a startup smoke-test window.
 - The onedir job creates a ZIP and SHA-256 manifest. The onefile job checks that its output directory contains only `PersonalVault.exe`, starts the EXE, verifies the separate portable data folder is selected, cleans test data, and generates an EXE checksum. Both are uploaded as 30-day GitHub Actions artifacts.
-- This is a build pipeline, not yet a verified downloadable release. The first successful Windows artifact and its smoke-test result must be inspected before distribution.
+- The single-file artifact and its smoke-test result were inspected and verified on 2026-12-08. See the verified checkpoint below.
+
+### Verified Windows packaging checkpoint — 2026-12-08
+
+GitHub Actions run [47969360612](https://github.com/vryburanfh-prog/VRY-VP/actions/runs/47969360612), on branch `security/phase-1-hardening-baseline` at commit `5aefe40df8811ebfe62facfff5c073bfdbd72720`, completed successfully:
+
+- Python/Linux QA: passed.
+- Native Windows QA: passed.
+- PyInstaller single-file package build and startup/portable-data smoke test: passed.
+- PyInstaller onedir package build and startup smoke test: passed.
+- Both packaging artifacts were uploaded successfully.
+- The single-file artifact was downloaded and independently checked. Its ZIP contains exactly `PersonalVault.exe` and `SHA256SUMS.txt`; the executable SHA-256 matches the included manifest.
+- GitHub artifact: `PersonalVault-Windows-x64-SingleFile` (artifact ID `16127208731`), available until 2027-01-07.
+
+This verifies CI build, startup, and basic portable-data-folder selection only. It does **not** verify first-run vault creation, real authentication, CRUD operations, backup/restore, clean-machine behavior, Windows 10/11 compatibility, or relocation to another PC. Phase 3 remains mandatory before production distribution.
 
 ## Phase 3 — Clean-machine and portability QA
 
@@ -137,4 +151,4 @@ A ZIP containing an onedir application folder is the safest first milestone. It 
 
 ## Current release decision
 
-**Not ready for public production distribution.** The security branch has a growing automated QA baseline, but Windows packaging, data-location separation, real legacy-fixture verification, history scanning, and clean-machine portability testing remain open.
+**Not ready for public production distribution.** Windows CI packaging and artifact checksum verification are complete on the security branch. Real legacy-fixture verification, Git-history scanning, complete Windows data-location/permission testing, clean-machine first-run/login/backup/restore testing, and portable relocation remain open.
