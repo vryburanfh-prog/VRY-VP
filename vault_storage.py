@@ -63,6 +63,8 @@ def _decode_recovery_transaction(blob: bytes) -> tuple[bytes, bytes]:
         raise ValueError("Recovery transaction journal is damaged.")
     vault_size = int.from_bytes(blob[5:13], "big")
     recovery_size = int.from_bytes(blob[13:21], "big")
+    if vault_size == 0 or recovery_size == 0:
+        raise ValueError("Recovery transaction journal contains an empty before-image.")
     if vault_size > 50 * 1024 * 1024 + 49 or recovery_size > 2048:
         raise ValueError("Recovery transaction journal exceeds the supported size.")
     if len(blob) != 21 + vault_size + recovery_size:
