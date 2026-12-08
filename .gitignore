@@ -1,0 +1,41 @@
+# Python environments and caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+
+# Local vault data and secrets — never commit real user data
+Vault Data/
+vault.pvlt
+vault_config.json
+vault.recovery
+vault.recovery.transaction
+login_attempts.json
+*.pvlt
+*.pvlt.pre_v3_backup
+*.key
+*.secret
+.env
+.env.*
+
+# Build and packaging output
+build/
+dist/
+*.egg-info/
+*.spec
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Test artifacts
+.coverage
+htmlcov/

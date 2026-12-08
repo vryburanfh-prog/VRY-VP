@@ -1,4 +1,15 @@
-PERSONAL VAULT v0.4
+PERSONAL VAULT v0.4 — WINDOWS PORTABLE APPLICATION
+
+SINGLE-FILE WINDOWS BUILD (when available)
+- The single-file build is distributed as one PersonalVault.exe. Python and application runtime dependencies are bundled inside it; no _internal folder or separate portable.flag is required.
+- Place the EXE in a normal writable folder or on a writable USB drive, not under Program Files.
+- The embedded portable marker makes the application create/use a separate "Vault Data" folder beside the EXE. The data folder is separate so replacing the EXE does not replace the encrypted vault.
+- The first launch asks you to create a vault and configure an authenticator app. PyInstaller one-file applications unpack temporary runtime components into a Windows temporary directory at launch; this is normal.
+- The EXE contains no vault, account records, passwords, TOTP secrets, or user backups.
+
+FOLDER-BASED FALLBACK BUILD
+- A separate ZIP/on-directory build may be supplied for troubleshooting or compatibility. Extract the entire ZIP and keep PersonalVault.exe, the supporting _internal folder, portable.flag, and README.txt together.
+- Double-click PersonalVault.exe to start.
 
 Included features
 - AES-256-GCM encrypted vault.
@@ -20,19 +31,30 @@ Upgrade instructions
 2. Make a separate copy of your entire existing "Vault Data" folder.
 3. Extract this package into a new folder, for example "Personal Vault v0.4".
 4. Copy your existing "Vault Data" folder into the new folder.
-5. Open PowerShell in the new folder.
-6. Run:
+5. Open the extracted folder and run PersonalVault.exe. The ZIP is self-contained; Python is not required.
+6. If this is an existing vault, verify your accounts before deleting or archiving the original data folder.
 
-   py -3 -m venv .venv
-   .\\.venv\\Scripts\\python.exe -m pip install --upgrade pip
-   .\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt
-   .\\.venv\\Scripts\\python.exe -m pip install pyinstaller
-   .\\.venv\\Scripts\\python.exe -m PyInstaller --noconfirm --clean --onefile --windowed --name PersonalVault --icon=PersonalVault.ico vault.py
+The downloadable portable package is built by the repository's Windows packaging workflow. Building from source is a developer task and is documented in DESKTOP_RELEASE_ROADMAP.md.
 
-7. Run dist\\PersonalVault.exe.
 
-Your existing vault data remains in the copied "Vault Data" folder.
-Do not delete the old folder until you have opened the new EXE and verified your accounts.
+Data location modes
+- A normal frozen/installed build without a portable marker uses the current Windows user's Local AppData folder: "%LOCALAPPDATA%\\PersonalVault".
+- The single-file portable build embeds its portable marker inside the executable and uses a "Vault Data" folder beside the EXE. No external marker file is needed.
+- The folder-based portable build uses an external "portable.flag" beside the EXE. Keep the EXE, marker, and "Vault Data" folder together when moving that package to another PC.
+- The application and vault data folder must be writable. Do not place a portable data folder in a protected or read-only location such as "Program Files".
+- The encrypted vault is not tied to a specific Windows account or PC. Keep a separate encrypted backup before moving data.
+- If an existing data folder is missing either "vault_config.json" or "vault.pvlt", the app stops and requests recovery rather than initializing over the remaining file.
+
+Recovery key and forgotten-password recovery
+- New vault setup creates a separate encrypted recovery envelope named vault.recovery inside the protected Vault Data folder.
+- The app displays a randomly generated recovery key once during setup. Store it offline, separately from the PC and the Vault Data folder.
+- If you forget the master password, choose “Forgot master password? Recover with key” on the login screen, enter the recovery key, and set a new master password.
+- Your authenticator app is still required for normal sign-in after recovery.
+- A successful password reset re-encrypts the vault and rotates the recovery key. Store the newly displayed key; the previous key will no longer work.
+- While the vault is unlocked, use “Regenerate recovery key” if you need to replace a lost or damaged recovery envelope. This invalidates the previous key and displays a new one.
+- If both the master password and recovery key are lost, the encrypted vault cannot be recovered. The recovery envelope is not a cloud account reset service.
+- Never commit, email, or store the recovery key with the vault. Anyone possessing it can recover the current master password.
+- Older vaults receive a recovery envelope after the first successful login; the app then displays the key.
 
 Backup details
 - Backups are encrypted copies of the vault file.

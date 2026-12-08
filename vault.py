@@ -1,6 +1,13 @@
-import os, sys, json, base64, secrets, string, tempfile, time, re
+import copy
+import json
+import logging
+import os
+import re
+import secrets
+import string
+import sys
+import time
 from pathlib import Path
-from datetime import datetime
 
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
@@ -8,72 +15,65 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QHeaderView, QComboBox, QTextEdit, QAbstractItemView, QCheckBox,
     QFileDialog
 )
-from PySide6.QtCore import Qt, QTimer, QEvent
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from argon2.low_level import hash_secret_raw, Type
+from PySide6.QtCore import Qt, QTimer, QEvent, QObject
 import pyotp
+from filelock import FileLock, Timeout
+from vault_state import clipboard_matches_expected, validate_attempt_state, vault_setup_state
+from vault_crypto import MAX_VAULT_FILE_BYTES, decrypt_payload, encrypt_payload
+from vault_paths import has_portable_marker, resolve_data_directory
+from vault_storage import (
+    atomic_write,
+    create_encrypted_backup as create_backup_file,
+    read_bounded_file,
+    replace_recovery_pair,
+    recover_pending_recovery_transaction,
+)
+from vault_recovery import (
+    MAX_RECOVERY_BLOB_BYTES,
+    create_recovery_envelope,
+    recover_master_password,
+)
 
-# Portable paths: data lives beside the EXE or source script.
+# Preserve existing v0.4 data, allow explicit portable mode, and keep new
+# frozen installations out of protected application-install directories.
 if getattr(sys, "frozen", False):
     APP_HOME = Path(sys.executable).resolve().parent
 else:
     APP_HOME = Path(__file__).resolve().parent
 
-DATA_DIR = APP_HOME / "Vault Data"
+DATA_DIR = resolve_data_directory(
+    APP_HOME,
+    is_frozen=bool(getattr(sys, "frozen", False)),
+    portable_marker_exists=has_portable_marker(
+        APP_HOME,
+        Path(getattr(sys, "_MEIPASS")) if getattr(sys, "_MEIPASS", None) else None,
+    ),
+    legacy_data_exists=(APP_HOME / "Vault Data").is_dir(),
+    local_appdata=os.environ.get("LOCALAPPDATA"),
+)
 VAULT_FILE = DATA_DIR / "vault.pvlt"
 CONFIG_FILE = DATA_DIR / "vault_config.json"
 ATTEMPT_FILE = DATA_DIR / "login_attempts.json"
 BACKUP_FILE = DATA_DIR / "vault.pvlt.pre_v3_backup"
 BACKUP_DIR = DATA_DIR / "Backups"
+RECOVERY_FILE = DATA_DIR / "vault.recovery"
+RECOVERY_TRANSACTION_FILE = DATA_DIR / "vault.recovery.transaction"
 MAX_BACKUPS = 30
-MAGIC_V2 = b"PVLT2"
-MAGIC_V3 = b"PVLT3"
-AAD_V2 = b"PersonalVault:portable:v2"
-AAD_V3 = b"PersonalVault:portable:v3"
-
-def derive_key(password: str, salt: bytes, version: int = 3) -> bytes:
-    # PVLT2 compatibility: 64 MiB. PVLT3: 128 MiB Argon2id.
-    memory_cost = 65536 if version == 2 else 131072
-    return hash_secret_raw(
-        secret=password.encode("utf-8"),
-        salt=salt,
-        time_cost=3,
-        memory_cost=memory_cost,
-        parallelism=2,
-        hash_len=32,
-        type=Type.ID
-    )
-
-
-def encrypt_payload(payload: dict, password: str, salt: bytes) -> bytes:
-    key = derive_key(password, salt, version=3)
-    nonce = secrets.token_bytes(12)
-    raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    return MAGIC_V3 + salt + nonce + AESGCM(key).encrypt(nonce, raw, AAD_V3)
-
-
-def decrypt_payload(blob: bytes, password: str) -> tuple[dict, bytes, int]:
-    if len(blob) < 45:
-        raise ValueError("Invalid or damaged vault file.")
-    if blob.startswith(MAGIC_V2):
-        version, aad = 2, AAD_V2
-    elif blob.startswith(MAGIC_V3):
-        version, aad = 3, AAD_V3
-    else:
-        raise ValueError("Unsupported or damaged vault file.")
-    salt, nonce, ciphertext = blob[5:21], blob[21:33], blob[33:]
-    key = derive_key(password, salt, version=version)
-    raw = AESGCM(key).decrypt(nonce, ciphertext, aad)
-    return json.loads(raw.decode("utf-8")), salt, version
-
 
 def read_attempt_state():
+    if not ATTEMPT_FILE.exists():
+        return {"failures": 0, "locked_until": 0}
     try:
         state = json.loads(ATTEMPT_FILE.read_text("utf-8"))
-        return {"failures": max(0, int(state.get("failures", 0))),
-                "locked_until": max(0, float(state.get("locked_until", 0)))}
+        return validate_attempt_state(state, time.time())
     except Exception:
-        return {"failures": 0, "locked_until": 0}
+        # Corrupt persisted state must not silently reset the local delay.
+        locked_until = time.time() + 900
+        try:
+            write_attempt_state(9, locked_until)
+        except OSError as exc:
+            logging.warning("Could not persist normalized authentication lockout state: %s", exc)
+        return {"failures": 9, "locked_until": locked_until}
 
 
 def write_attempt_state(failures: int, locked_until: float = 0):
@@ -82,19 +82,6 @@ def write_attempt_state(failures: int, locked_until: float = 0):
         indent=2
     ).encode("utf-8"))
 
-
-def atomic_write(path: Path, data: bytes):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp = tempfile.mkstemp(prefix="pv_", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(temp, path)
-    finally:
-        if os.path.exists(temp):
-            os.remove(temp)
 
 def password_strength(password: str) -> tuple[str, int]:
     if not password:
@@ -122,7 +109,7 @@ def password_strength(password: str) -> tuple[str, int]:
 def duplicate_password_count(entries: list) -> int:
     seen = set()
     duplicates = set()
-    for index, entry in enumerate(entries):
+    for entry in entries:
         password = entry.get("password", "")
         if not password:
             continue
@@ -134,19 +121,9 @@ def duplicate_password_count(entries: list) -> int:
 
 
 def create_encrypted_backup():
-    if not VAULT_FILE.exists():
-        return None
-    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    target = BACKUP_DIR / f"vault_{stamp}.pvlt"
-    atomic_write(target, VAULT_FILE.read_bytes())
-    backups = sorted(BACKUP_DIR.glob("vault_*.pvlt"), key=lambda f: f.stat().st_mtime, reverse=True)
-    for old in backups[MAX_BACKUPS:]:
-        try:
-            old.unlink()
-        except OSError:
-            pass
-    return target
+    return create_backup_file(
+        VAULT_FILE, BACKUP_DIR, MAX_BACKUPS, max_source_bytes=MAX_VAULT_FILE_BYTES
+    )
 
 
 def error(parent, title, message):
@@ -186,8 +163,7 @@ class SetupDialog(QDialog):
             error(self, "Mismatch", "The master passwords do not match.")
             return
         secret = pyotp.random_base32()
-        uri = pyotp.TOTP(secret).provisioning_uri(name=u, issuer_name="Personal Vault")
-        self.result_data = (u, p, secret, uri)
+        self.result_data = (u, p, secret)
         self.accept()
 
 class LoginDialog(QDialog):
@@ -214,10 +190,18 @@ class LoginDialog(QDialog):
         btn = QPushButton("Unlock")
         btn.clicked.connect(self.try_login)
         layout.addWidget(btn)
+        recover = QPushButton("Forgot master password? Recover with key")
+        recover.clicked.connect(self.request_recovery)
+        layout.addWidget(recover)
+        self.recovery_requested = False
         self.payload = None
         self.salt = None
         self.master_password = None
         self.vault_version = None
+
+    def request_recovery(self):
+        self.recovery_requested = True
+        self.accept()
 
     def try_login(self):
         state = read_attempt_state()
@@ -229,7 +213,7 @@ class LoginDialog(QDialog):
 
         username_ok = secrets.compare_digest(self.username.text().strip(), self.expected_username)
         try:
-            payload, salt, version = decrypt_payload(VAULT_FILE.read_bytes(), self.password.text())
+            payload, salt, version = decrypt_payload(read_bounded_file(VAULT_FILE, MAX_VAULT_FILE_BYTES), self.password.text())
             otp_ok = pyotp.TOTP(payload["totp_secret"]).verify(self.otp.text().strip(), valid_window=1)
         except Exception:
             payload, salt, version, otp_ok = None, None, None, False
@@ -244,6 +228,179 @@ class LoginDialog(QDialog):
         self.payload, self.salt, self.vault_version = payload, salt, version
         self.master_password = self.password.text()
         self.accept()
+
+class RecoveryDialog(QDialog):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Recover Personal Vault")
+        self.setMinimumWidth(480)
+        layout = QVBoxLayout(self)
+        notice = QLabel(
+            "Enter the offline recovery key and choose a new master password. "
+            "Your authenticator app is still required for normal sign-in. "
+            "Backups made before this reset remain encrypted with the previous password; "
+            "a fresh backup will be created under the replacement password."
+        )
+        notice.setWordWrap(True)
+        layout.addWidget(notice)
+        form = QFormLayout()
+        self.recovery_key = QLineEdit()
+        self.recovery_key.setPlaceholderText("Paste your offline recovery key")
+        self.new_password = QLineEdit()
+        self.new_password.setEchoMode(QLineEdit.Password)
+        self.confirm_password = QLineEdit()
+        self.confirm_password.setEchoMode(QLineEdit.Password)
+        form.addRow("Recovery key:", self.recovery_key)
+        form.addRow("New master password:", self.new_password)
+        form.addRow("Confirm new password:", self.confirm_password)
+        layout.addLayout(form)
+        row = QHBoxLayout()
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        recover = QPushButton("Recover and reset password")
+        recover.clicked.connect(self.recover)
+        row.addWidget(cancel)
+        row.addWidget(recover)
+        layout.addLayout(row)
+        self.new_recovery_key = None
+        self.post_reset_backup_created = False
+        self.post_reset_backup_error = None
+
+    def recover(self):
+        new_password = self.new_password.text()
+        if len(new_password) < 14:
+            error(self, "Weak password", "Use at least 14 characters. A unique passphrase is recommended.")
+            return
+        if new_password != self.confirm_password.text():
+            error(self, "Mismatch", "The new master passwords do not match.")
+            return
+
+        attempt_state = read_attempt_state()
+        now = time.time()
+        if attempt_state["locked_until"] > now:
+            remaining = int(attempt_state["locked_until"] - now)
+            error(self, "Recovery temporarily delayed", f"Try again in {remaining} seconds.")
+            return
+
+        try:
+            envelope = read_bounded_file(RECOVERY_FILE, MAX_RECOVERY_BLOB_BYTES)
+            old_password = recover_master_password(envelope, self.recovery_key.text().strip())
+            old_blob = read_bounded_file(VAULT_FILE, MAX_VAULT_FILE_BYTES)
+            payload, _old_salt, _version = decrypt_payload(old_blob, old_password)
+            new_salt = secrets.token_bytes(16)
+            new_blob = encrypt_payload(payload, new_password, new_salt)
+            new_envelope, new_recovery_key = create_recovery_envelope(new_password)
+
+            # Require a verified encrypted backup before changing either live file.
+            if create_encrypted_backup() is None:
+                raise OSError("A safety backup could not be created.")
+            replace_recovery_pair(
+                VAULT_FILE,
+                RECOVERY_FILE,
+                RECOVERY_TRANSACTION_FILE,
+                new_blob,
+                new_envelope,
+            )
+            # Backup creation happens after the credential pair is committed. Its
+            # failure must never be reported as a failed password reset, because the
+            # old recovery key has already been invalidated.
+            try:
+                self.post_reset_backup_created = create_encrypted_backup() is not None
+                if not self.post_reset_backup_created:
+                    self.post_reset_backup_error = "The vault file was not available for backup."
+            except Exception as backup_exc:
+                self.post_reset_backup_error = str(backup_exc)
+                logging.warning("Could not create the post-reset encrypted backup: %s", backup_exc)
+
+            try:
+                write_attempt_state(0, 0)
+            except OSError as exc:
+                logging.warning("Could not clear authentication delay after recovery: %s", exc)
+            self.new_recovery_key = new_recovery_key
+            if not self.post_reset_backup_created:
+                QMessageBox.warning(
+                    self,
+                    "Password reset completed — backup needs attention",
+                    "Your password reset succeeded and your new recovery key is ready. "
+                    "However, a new backup under the replacement password could not be created. "
+                    "Use Backup now after unlocking the vault.\n\n"
+                    + (self.post_reset_backup_error or "Unknown backup error.")
+                )
+            QMessageBox.information(
+                self, "Password reset",
+                "Your vault has been re-encrypted with the new master password. "
+                "Your authenticator app remains required for normal sign-in. "
+                "A new recovery key will be displayed next."
+            )
+            self.accept()
+        except Exception as exc:
+            failures = attempt_state["failures"] + 1
+            delay = min(15 * 60, 2 ** min(failures, 9))
+            try:
+                write_attempt_state(failures, time.time() + delay)
+            except OSError as state_exc:
+                logging.warning("Could not persist recovery attempt delay: %s", state_exc)
+            logging.warning("Personal Vault recovery attempt failed: %s", exc)
+            error(
+                self, "Recovery failed",
+                f"The recovery key was rejected or recovery could not complete. "
+                f"Try again after {delay} seconds if the key was incorrect."
+            )
+
+
+class RecoveryKeyDialog(QDialog):
+    def __init__(self, recovery_key):
+        super().__init__()
+        self.setWindowTitle("Save your Personal Vault recovery key")
+        self.setMinimumWidth(520)
+        layout = QVBoxLayout(self)
+        warning = QLabel(
+            "This key is shown only now. Store it offline, separately from this computer "
+            "and the Vault Data folder. Anyone with this key can recover your master password. "
+            "Do not email it or save it beside the vault."
+        )
+        warning.setWordWrap(True)
+        layout.addWidget(warning)
+        self.key_text = QTextEdit()
+        self.key_text.setReadOnly(True)
+        self.key_text.setPlainText(recovery_key)
+        self.key_text.setMaximumHeight(75)
+        layout.addWidget(self.key_text)
+        copy = QPushButton("Copy recovery key")
+        copy.clicked.connect(lambda: self.copy_recovery_key(recovery_key))
+        layout.addWidget(copy)
+        self.confirm = QCheckBox("I have stored this recovery key somewhere safe and separate.")
+        layout.addWidget(self.confirm)
+        finish = QPushButton("Finish")
+        finish.setEnabled(False)
+        self.confirm.toggled.connect(finish.setEnabled)
+        finish.clicked.connect(self.accept)
+        layout.addWidget(finish)
+
+    def copy_recovery_key(self, recovery_key):
+        clipboard = QApplication.clipboard()
+        clipboard.setText(recovery_key)
+        # Do not leave this account-recovery credential in the clipboard indefinitely.
+        QTimer.singleShot(
+            30_000,
+            lambda expected=recovery_key: self.clear_recovery_clipboard_if_unchanged(expected)
+        )
+
+    def clear_recovery_clipboard_if_unchanged(self, expected):
+        clipboard = QApplication.clipboard()
+        if clipboard_matches_expected(clipboard.text(), expected):
+            clipboard.clear()
+
+    def reject(self):
+        if not self.confirm.isChecked():
+            QMessageBox.warning(
+                self, "Recovery key not stored",
+                "Please copy and safely store the recovery key before finishing setup. "
+                "Keep it separate from this computer and the vault data folder."
+            )
+            return
+        super().reject()
+
 
 class EntryDialog(QDialog):
     def __init__(self, entry=None, parent=None):
@@ -349,16 +506,18 @@ class VaultWindow(QMainWindow):
             ("Copy password", lambda: self.copy_selected("password")),
             ("Generate password", self.generate_password),
             ("Backup now", self.backup_now),
-            ("Restore backup", self.restore_backup)
+            ("Restore backup", self.restore_backup),
+            ("Regenerate recovery key", self.regenerate_recovery_key)
         ]:
             b = QPushButton(label)
             b.clicked.connect(callback)
             actions.addWidget(b)
         layout.addLayout(actions)
 
+        self.clipboard_value = None
         self.clip_timer = QTimer(self)
         self.clip_timer.setSingleShot(True)
-        self.clip_timer.timeout.connect(lambda: QApplication.clipboard().clear())
+        self.clip_timer.timeout.connect(self.clear_clipboard_if_unchanged)
         self.refresh()
         self.idle_timer = QTimer(self)
         self.idle_timer.setSingleShot(True)
@@ -368,17 +527,53 @@ class VaultWindow(QMainWindow):
     def reset_idle(self):
         self.idle_timer.start(5 * 60 * 1000)
 
-    def event(self, event):
-        result = super().event(event)
-        if event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.KeyPress):
-            if hasattr(self, "idle_timer"):
-                self.reset_idle()
-        return result
-
     def save(self):
-        if VAULT_FILE.exists():
-            create_encrypted_backup()
-        atomic_write(VAULT_FILE, encrypt_payload(self.payload, self.master_password, self.salt))
+        # An unlocked session must never recreate a vault that disappeared or
+        # overwrite the active vault unless its exact before-image is backed up.
+        if not VAULT_FILE.is_file():
+            raise OSError(
+                "The active vault file is missing. The current in-memory data was not written; "
+                "restore the vault file from a known-good backup before continuing."
+            )
+        before_image = read_bounded_file(VAULT_FILE, MAX_VAULT_FILE_BYTES)
+        backup_path = create_encrypted_backup()
+        if backup_path is None:
+            raise OSError(
+                "A safety backup could not be created. The active vault was not changed."
+            )
+        backup_path = Path(backup_path)
+        if not backup_path.is_file() or read_bounded_file(
+            backup_path, MAX_VAULT_FILE_BYTES
+        ) != before_image:
+            raise OSError(
+                "The safety backup could not be verified against the active vault. "
+                "The active vault was not changed."
+            )
+        if read_bounded_file(VAULT_FILE, MAX_VAULT_FILE_BYTES) != before_image:
+            raise OSError(
+                "The active vault changed while saving. The newer file was not overwritten."
+            )
+        atomic_write(
+            VAULT_FILE,
+            encrypt_payload(self.payload, self.master_password, self.salt)
+        )
+
+    def save_payload_change(self, previous_payload):
+        """Persist a UI edit or restore the in-memory before-image on failure."""
+        try:
+            self.save()
+        except Exception as exc:
+            self.payload = previous_payload
+            self.refresh()
+            error(
+                self,
+                "Save failed",
+                "The change was not saved. Your previous in-memory vault data has been restored. "
+                "Resolve the storage or backup problem and try again.\n\n" + str(exc),
+            )
+            return False
+        self.refresh()
+        return True
 
     def refresh(self):
         q = self.search.text().lower()
@@ -415,9 +610,9 @@ class VaultWindow(QMainWindow):
                 if QMessageBox.question(self, "Duplicate password",
                     "This password is already used by another account. Save it anyway?") != QMessageBox.Yes:
                     return
+            previous_payload = copy.deepcopy(self.payload)
             self.payload.setdefault("entries", []).append(v)
-            self.save()
-            self.refresh()
+            self.save_payload_change(previous_payload)
 
     def edit_selected(self):
         i = self.selected_index()
@@ -436,24 +631,60 @@ class VaultWindow(QMainWindow):
                 if QMessageBox.question(self, "Duplicate password",
                     "This password is already used by another account. Save it anyway?") != QMessageBox.Yes:
                     return
+            previous_payload = copy.deepcopy(self.payload)
             self.payload["entries"][i] = v
-            self.save()
-            self.refresh()
+            self.save_payload_change(previous_payload)
 
     def delete_selected(self):
         i = self.selected_index()
         if i is not None and QMessageBox.question(self, "Delete", "Permanently delete this account?") == QMessageBox.Yes:
+            previous_payload = copy.deepcopy(self.payload)
             del self.payload["entries"][i]
-            self.save()
-            self.refresh()
+            self.save_payload_change(previous_payload)
+
+    def clear_clipboard_if_unchanged(self):
+        clipboard = QApplication.clipboard()
+        if clipboard_matches_expected(clipboard.text(), self.clipboard_value):
+            clipboard.clear()
+        self.clipboard_value = None
 
     def copy_selected(self, field):
         i = self.selected_index()
         if i is None:
             return
-        QApplication.clipboard().setText(self.payload["entries"][i].get(field, ""))
+        self.clipboard_value = self.payload["entries"][i].get(field, "")
+        QApplication.clipboard().setText(self.clipboard_value)
         self.clip_timer.start(30000)
         QMessageBox.information(self, "Copied", "Copied to clipboard. It will clear in 30 seconds.")
+
+    def regenerate_recovery_key(self):
+        answer = QMessageBox.question(
+            self, "Regenerate recovery key",
+            "This creates a new recovery key and invalidates any previously saved recovery key. "
+            "You must store the new key separately. Continue?"
+        )
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            envelope, recovery_key = create_recovery_envelope(self.master_password)
+            # Stage the new key first. Keep the current recovery envelope valid
+            # unless the user confirms they have stored the replacement key.
+            dialog = RecoveryKeyDialog(recovery_key)
+            if not dialog.exec():
+                return
+            atomic_write(RECOVERY_FILE, envelope)
+            QMessageBox.information(
+                self,
+                "Recovery key updated",
+                "The new recovery key is now active. Any previously saved recovery key is invalid."
+            )
+        except Exception as exc:
+            error(
+                self,
+                "Recovery key update failed",
+                "The existing recovery key remains active unless the replacement was saved successfully.\n\n"
+                + str(exc)
+            )
 
     def backup_now(self):
         try:
@@ -475,8 +706,8 @@ class VaultWindow(QMainWindow):
         if not filename:
             return
         try:
-            backup_blob = Path(filename).read_bytes()
-            restored_payload, restored_salt, restored_version = decrypt_payload(
+            backup_blob = read_bounded_file(filename, MAX_VAULT_FILE_BYTES)
+            restored_payload, restored_salt, _ = decrypt_payload(
                 backup_blob, self.master_password
             )
             if not isinstance(restored_payload, dict) or not isinstance(restored_payload.get("entries", []), list):
@@ -488,7 +719,32 @@ class VaultWindow(QMainWindow):
             )
             if answer != QMessageBox.Yes:
                 return
-            create_encrypted_backup()
+            current_before_image = read_bounded_file(
+                VAULT_FILE, MAX_VAULT_FILE_BYTES
+            )
+            pre_restore_backup = create_encrypted_backup()
+            if pre_restore_backup is None:
+                raise OSError(
+                    "A safety backup could not be created. The current vault was not changed."
+                )
+            pre_restore_backup = Path(pre_restore_backup)
+            if (
+                not pre_restore_backup.is_file()
+                or read_bounded_file(
+                    pre_restore_backup, MAX_VAULT_FILE_BYTES
+                ) != current_before_image
+            ):
+                raise OSError(
+                    "The pre-restore safety backup could not be verified against "
+                    "the current vault. The current vault was not changed."
+                )
+            if read_bounded_file(
+                VAULT_FILE, MAX_VAULT_FILE_BYTES
+            ) != current_before_image:
+                raise OSError(
+                    "The active vault changed while preparing the restore. "
+                    "The newer file was not overwritten."
+                )
             atomic_write(VAULT_FILE, backup_blob)
             self.payload, self.salt = restored_payload, restored_salt
             self.refresh()
@@ -501,32 +757,134 @@ class VaultWindow(QMainWindow):
     def generate_password(self):
         alphabet = string.ascii_letters + string.digits + "!@#$%^&*()-_=+[]{}"
         value = "".join(secrets.choice(alphabet) for _ in range(24))
+        self.clipboard_value = value
         QApplication.clipboard().setText(value)
         self.clip_timer.start(30000)
         QMessageBox.information(self, "Generated", "A 24-character password was copied. Clipboard clears in 30 seconds.")
 
     def closeEvent(self, event):
-        try:
-            self.save()
-        except Exception:
-            pass
+        while True:
+            try:
+                self.save()
+                break
+            except Exception as exc:
+                choice = QMessageBox.critical(
+                    self,
+                    "Vault save failed",
+                    "The latest vault changes could not be saved. The vault will remain open.\n\n"
+                    + str(exc)
+                    + "\n\nResolve the storage or backup problem, then try closing again.",
+                    QMessageBox.Retry | QMessageBox.Cancel,
+                    QMessageBox.Retry
+                )
+                if choice == QMessageBox.Retry:
+                    continue
+                event.ignore()
+                return
+        # Do not leave a vault-copied secret in the system clipboard after locking.
+        self.clip_timer.stop()
+        self.clear_clipboard_if_unchanged()
         self.master_password = None
         super().closeEvent(event)
 
+class VaultActivityFilter(QObject):
+    """Reset inactivity timeout for input in the vault window and child dialogs."""
+
+    ACTIVITY_EVENTS = {
+        QEvent.Type.MouseButtonPress,
+        QEvent.Type.KeyPress,
+        QEvent.Type.Wheel,
+        QEvent.Type.TouchBegin,
+    }
+
+    def __init__(self, window, on_activity):
+        super().__init__(window)
+        self.window = window
+        self.on_activity = on_activity
+
+    def eventFilter(self, watched, event):
+        if event.type() in self.ACTIVITY_EVENTS and isinstance(watched, QWidget):
+            if watched is self.window or self.window.isAncestorOf(watched):
+                self.on_activity()
+        return False
+
+
 def main():
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        error(
+            None,
+            "Vault data folder unavailable",
+            "Personal Vault cannot create or access its data folder. "
+            "Choose a writable portable folder or check your Windows account permissions.\n\n"
+            + str(exc)
+        )
+        return
 
-    if not CONFIG_FILE.exists() or not VAULT_FILE.exists():
+    # Hold an exclusive lock for the entire session to prevent stale concurrent writes.
+    process_lock = FileLock(str(DATA_DIR / ".vault.lock"), timeout=0)
+    try:
+        process_lock.acquire()
+    except Timeout:
+        error(
+            None,
+            "Vault already open",
+            "Another Personal Vault instance is already using this data folder. "
+            "Close that instance before opening the vault again."
+        )
+        return
+    except OSError as exc:
+        error(
+            None,
+            "Vault storage unavailable",
+            "Personal Vault cannot lock or access the selected data folder. "
+            "Check that the folder is writable and not blocked by another application.\n\n"
+            + str(exc)
+        )
+        return
+
+    # A reset interrupted by power loss or process termination is rolled back
+    # before any login or recovery attempt can observe a mismatched file pair.
+    try:
+        recover_pending_recovery_transaction(
+            VAULT_FILE, RECOVERY_FILE, RECOVERY_TRANSACTION_FILE
+        )
+    except Exception as exc:
+        error(
+            None,
+            "Vault recovery transaction needs attention",
+            "An interrupted password reset could not be safely rolled back. "
+            "Do not modify the Vault Data folder. Preserve it and seek controlled recovery.\n\n"
+            + str(exc)
+        )
+        return
+
+    setup_state = vault_setup_state(CONFIG_FILE.exists(), VAULT_FILE.exists())
+    if setup_state == "incomplete":
+        error(
+            None,
+            "Vault recovery required",
+            "The vault data is incomplete: either the configuration file or encrypted vault file is missing. "
+            "For safety, Personal Vault will not initialize a new vault or overwrite the remaining file. "
+            "Restore the missing file from a trusted backup or recover the original Vault Data folder."
+        )
+        return
+
+    if setup_state == "new":
         setup = SetupDialog()
         if not setup.exec() or not setup.result_data:
             return
-        username, password, totp_secret, totp_uri = setup.result_data
+        username, password, totp_secret = setup.result_data
         salt = secrets.token_bytes(16)
         payload = {"entries": [], "totp_secret": totp_secret}
+        recovery_blob, recovery_key = create_recovery_envelope(password)
         atomic_write(VAULT_FILE, encrypt_payload(payload, password, salt))
         atomic_write(CONFIG_FILE, json.dumps({"username": username}, indent=2).encode())
+        atomic_write(RECOVERY_FILE, recovery_blob)
+        RecoveryKeyDialog(recovery_key).exec()
         QMessageBox.information(
             None, "Set up authenticator",
             "Add this secret to Google Authenticator, Microsoft Authenticator, or another TOTP app:\n\n"
@@ -539,17 +897,39 @@ def main():
     try:
         config = json.loads(CONFIG_FILE.read_text("utf-8"))
         username = config["username"]
+        if not isinstance(username, str) or not 3 <= len(username) <= 128:
+            raise ValueError("Invalid vault username.")
     except Exception:
         error(None, "Configuration error", "Cannot read the portable vault configuration.")
         return
 
-    login = LoginDialog(username)
-    if not login.exec():
-        return
+    while True:
+        login = LoginDialog(username)
+        if not login.exec():
+            return
+        if not login.recovery_requested:
+            break
+        recovery = RecoveryDialog()
+        if recovery.exec() and recovery.new_recovery_key:
+            RecoveryKeyDialog(recovery.new_recovery_key).exec()
+
+    if not RECOVERY_FILE.exists():
+        try:
+            recovery_blob, recovery_key = create_recovery_envelope(login.master_password)
+            atomic_write(RECOVERY_FILE, recovery_blob)
+            RecoveryKeyDialog(recovery_key).exec()
+        except Exception as exc:
+            error(
+                None, "Recovery setup unavailable",
+                "The vault opened successfully, but a recovery key could not be created. "
+                "Keep your master password safe and create a recovery key before relying on this vault.\n\n"
+                + str(exc)
+            )
+
     if login.vault_version == 2:
         try:
             if not BACKUP_FILE.exists():
-                atomic_write(BACKUP_FILE, VAULT_FILE.read_bytes())
+                atomic_write(BACKUP_FILE, read_bounded_file(VAULT_FILE, MAX_VAULT_FILE_BYTES))
             atomic_write(VAULT_FILE, encrypt_payload(
                 login.payload, login.master_password, login.salt
             ))
@@ -560,6 +940,8 @@ def main():
             return
 
     window = VaultWindow(username, login.master_password, login.payload, login.salt)
+    activity_filter = VaultActivityFilter(window, window.reset_idle)
+    app.installEventFilter(activity_filter)
     window.show()
     sys.exit(app.exec())
 
