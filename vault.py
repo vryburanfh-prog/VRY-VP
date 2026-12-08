@@ -19,7 +19,7 @@ from PySide6.QtCore import Qt, QTimer, QEvent
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from argon2.low_level import hash_secret_raw, Type
 import pyotp
-from vault_state import vault_setup_state
+from vault_state import MAX_VAULT_PAYLOAD_BYTES, validate_vault_payload, vault_setup_state
 
 # Portable paths: data lives beside the EXE or source script.
 if getattr(sys, "frozen", False):
@@ -71,8 +71,13 @@ def decrypt_payload(blob: bytes, password: str) -> tuple[dict, bytes, int]:
         raise ValueError("Unsupported or damaged vault file.")
     salt, nonce, ciphertext = blob[5:21], blob[21:33], blob[33:]
     key = derive_key(password, salt, version=version)
+    if len(ciphertext) > MAX_VAULT_PAYLOAD_BYTES + 16:
+        raise ValueError("Vault file exceeds the supported size limit.")
     raw = AESGCM(key).decrypt(nonce, ciphertext, aad)
-    return json.loads(raw.decode("utf-8")), salt, version
+    if len(raw) > MAX_VAULT_PAYLOAD_BYTES:
+        raise ValueError("Vault payload exceeds the supported size limit.")
+    payload = validate_vault_payload(json.loads(raw.decode("utf-8")))
+    return payload, salt, version
 
 
 def read_attempt_state():
@@ -571,6 +576,8 @@ def main():
     try:
         config = json.loads(CONFIG_FILE.read_text("utf-8"))
         username = config["username"]
+        if not isinstance(username, str) or not 3 <= len(username) <= 128:
+            raise ValueError("Invalid vault username.")
     except Exception:
         error(None, "Configuration error", "Cannot read the portable vault configuration.")
         return
