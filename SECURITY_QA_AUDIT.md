@@ -199,3 +199,21 @@ This checkpoint predates the process-lock commits and the latest added boundary 
 4. Prove process-lock contention across two processes and verify safe release after normal exit/crash.
 5. Address clipboard ownership, application-wide idle monitoring, malformed login-throttle state, and portable/per-user data-directory modes.
 6. Decide and document the actual TOTP assurance model; current TOTP secret remains inside the encrypted payload and is not an independent factor against offline vault cracking.
+
+
+## 8. Additional remediation progress — cryptography and storage
+
+- Extracted the encryption/decryption and KDF routines into `vault_crypto.py`, which allows them to be tested without importing or launching the PySide6 interface.
+- New encryption writes validate the payload and enforce the maximum serialized payload size before encryption.
+- Added tests for PVLT3 round-trip, wrong-password authentication failure, ciphertext tampering, header tampering, truncated/unknown formats, PVLT2 legacy decryption, invalid payload rejection, invalid salt, and unsupported KDF version.
+- The cryptographic test suite and the full CI workflow passed at commit `c19d8e732c0e7f60b326cf1ed7d4cb59e7d8e692`. This is a verified checkpoint before subsequent storage and clipboard changes.
+- Extracted atomic file replacement into `vault_storage.py`. Added fault-injection tests for replace failure and fsync failure; these assert that the previous vault file remains intact and temporary files are cleaned up.
+- Clipboard timeout now compares current clipboard text with the exact value last copied by the vault and clears only when unchanged. Pure helper tests cover changed, empty, matching, and absent expected values.
+- CI on the latest storage/clipboard commits is pending. Earlier intermediate runs failed on Ruff unused-import findings introduced during module extraction; the obsolete imports have since been removed. Do not treat the pending commits as verified until their own workflow passes.
+
+### Remaining cryptographic/storage limitations
+
+- The KDF is tested through the cryptographic module's interfaces, but routine CI tests monkeypatch key derivation to a fixed test key to avoid repeatedly allocating 128 MiB. A separate controlled KDF parameter/performance test is still needed.
+- PVLT2 compatibility is covered by a constructed legacy-format fixture; a real anonymized v0.4 vault fixture should be tested before release.
+- Atomic-write tests cover fsync and replace failures, but do not simulate physical power loss, filesystem corruption, or every Windows file-sharing/permission behavior.
+- No independent cryptographic review or penetration test has been performed.
