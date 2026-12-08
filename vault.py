@@ -17,8 +17,12 @@ from PySide6.QtCore import Qt, QTimer, QEvent, QObject
 import pyotp
 from filelock import FileLock, Timeout
 from vault_state import clipboard_matches_expected, validate_attempt_state, vault_setup_state
-from vault_crypto import decrypt_payload, encrypt_payload
-from vault_storage import atomic_write, create_encrypted_backup as create_backup_file
+from vault_crypto import MAX_VAULT_FILE_BYTES, decrypt_payload, encrypt_payload
+from vault_storage import (
+    atomic_write,
+    create_encrypted_backup as create_backup_file,
+    read_bounded_file,
+)
 
 # Portable paths: data lives beside the EXE or source script.
 if getattr(sys, "frozen", False):
@@ -95,7 +99,9 @@ def duplicate_password_count(entries: list) -> int:
 
 
 def create_encrypted_backup():
-    return create_backup_file(VAULT_FILE, BACKUP_DIR, MAX_BACKUPS)
+    return create_backup_file(
+        VAULT_FILE, BACKUP_DIR, MAX_BACKUPS, max_source_bytes=MAX_VAULT_FILE_BYTES
+    )
 
 
 def error(parent, title, message):
@@ -177,7 +183,7 @@ class LoginDialog(QDialog):
 
         username_ok = secrets.compare_digest(self.username.text().strip(), self.expected_username)
         try:
-            payload, salt, version = decrypt_payload(VAULT_FILE.read_bytes(), self.password.text())
+            payload, salt, version = decrypt_payload(read_bounded_file(VAULT_FILE, MAX_VAULT_FILE_BYTES), self.password.text())
             otp_ok = pyotp.TOTP(payload["totp_secret"]).verify(self.otp.text().strip(), valid_window=1)
         except Exception:
             payload, salt, version, otp_ok = None, None, None, False
@@ -424,7 +430,7 @@ class VaultWindow(QMainWindow):
         if not filename:
             return
         try:
-            backup_blob = Path(filename).read_bytes()
+            backup_blob = read_bounded_file(filename, MAX_VAULT_FILE_BYTES)
             restored_payload, restored_salt, _ = decrypt_payload(
                 backup_blob, self.master_password
             )
@@ -561,7 +567,7 @@ def main():
     if login.vault_version == 2:
         try:
             if not BACKUP_FILE.exists():
-                atomic_write(BACKUP_FILE, VAULT_FILE.read_bytes())
+                atomic_write(BACKUP_FILE, read_bounded_file(VAULT_FILE, MAX_VAULT_FILE_BYTES))
             atomic_write(VAULT_FILE, encrypt_payload(
                 login.payload, login.master_password, login.salt
             ))
